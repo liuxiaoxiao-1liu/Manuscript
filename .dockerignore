@@ -1,0 +1,17 @@
+node_modules
+.next
+.git
+.gitignore
+coverage
+*.log
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.screenshots
+.github
+.vscode
+.idea
+.trae
+tmp
+

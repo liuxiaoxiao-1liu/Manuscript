@@ -1,0 +1,25 @@
+@import "tailwindcss";
+@import "../contracts/tokens.css";
+
+/* 设计令牌由 scripts/gen-tokens.py 从 06-design-system frontmatter 生成到
+   contracts/tokens.css，此处只做全局基线，不重复定义令牌值（07 §11）。 */
+@layer base {
+  body {
+    @apply bg-surface font-sans text-on-surface;
+    color-scheme: dark;
+    /* 壁纸满屏 + 暗色 scrim 是主题的全局底图，取值见 06-design-system §Colors（v1.2）。 */
+    background-image:
+      linear-gradient(180deg, rgba(8, 14, 11, 0.44) 0%, rgba(8, 14, 11, 0.32) 100%),
+      url("/wallpaper.jpg");
+    background-position:
+      center,
+      center 38%;
+    background-size: cover, cover;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background-color: rgba(241, 236, 220, 0.3);
+  }
+}

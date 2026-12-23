@@ -1,0 +1,69 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-manuscript}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-manuscript}
+      POSTGRES_DB: ${POSTGRES_DB:-manuscript}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-manuscript} -d ${POSTGRES_DB:-manuscript}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      target: app
+    environment:
+      NODE_ENV: production
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgres://${POSTGRES_USER:-manuscript}:${POSTGRES_PASSWORD:-manuscript}@postgres:5432/${POSTGRES_DB:-manuscript}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET 必须设置}
+      CURSOR_SECRET: ${CURSOR_SECRET:?CURSOR_SECRET 必须设置}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  worker:
+    build:
+      context: .
+      target: worker
+    environment:
+      NODE_ENV: production
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      DATABASE_URL: postgres://${POSTGRES_USER:-manuscript}:${POSTGRES_PASSWORD:-manuscript}@postgres:5432/${POSTGRES_DB:-manuscript}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET 必须设置}
+      CURSOR_SECRET: ${CURSOR_SECRET:?CURSOR_SECRET 必须设置}
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+      OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-20}
+      OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

@@ -1,0 +1,38 @@
+# 编辑器与 IDE 产物
+.screenshots/
+.idea/
+.vscode/
+*.swp
+
+# 操作系统
+.DS_Store
+Thumbs.db
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+out/
+next/
+.next/
+coverage/
+*.tsbuildinfo
+target/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 运行与临时产物
+*.log
+tmp/
+.tmp/
+*.tmp
+
+# 环境与密钥
+.env
+.env.*
+!.env.example
+
+# 设计工具本地缓存与导出物
+.figma/

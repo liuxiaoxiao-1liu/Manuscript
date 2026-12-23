@@ -1,0 +1,298 @@
+{
+  "source": [
+    "docs/dev/01-common.md",
+    "docs/dev/02-backend.md"
+  ],
+  "states": [
+    {
+      "value": "pending_assignment",
+      "label": "待指派",
+      "desc": "已提交，等主编指定审稿人"
+    },
+    {
+      "value": "in_review_awaiting_reviewer",
+      "label": "审稿中·待我审",
+      "desc": "已指派，等审稿人处理"
+    },
+    {
+      "value": "in_review_awaiting_author",
+      "label": "审稿中·待我修改",
+      "desc": "审稿人要求修改，等发起人重新提交"
+    },
+    {
+      "value": "approved_pending_merge",
+      "label": "已通过待合并",
+      "desc": "审稿人通过，等主编合并"
+    },
+    {
+      "value": "approved_conflicted",
+      "label": "已通过·有冲突",
+      "desc": "已通过，但主干在同段落有变更"
+    },
+    {
+      "value": "approved_self",
+      "label": "已通过·自审",
+      "desc": "单人项目的自审态"
+    },
+    {
+      "value": "merged",
+      "label": "已合并",
+      "desc": "终态"
+    },
+    {
+      "value": "closed",
+      "label": "已关闭",
+      "desc": "终态，不可重开"
+    }
+  ],
+  "close_reasons": [
+    {
+      "value": "owner_closed",
+      "label": "主编关闭"
+    },
+    {
+      "value": "author_withdrawn",
+      "label": "作者撤回"
+    },
+    {
+      "value": "system_closed",
+      "label": "系统关闭"
+    },
+    {
+      "value": "null",
+      "label": "未关闭"
+    }
+  ],
+  "event_types": [
+    "mr_created",
+    "reviewer_assigned",
+    "assignment_rejected",
+    "changes_requested",
+    "resubmitted",
+    "approved",
+    "conflict_detected",
+    "merged",
+    "closed_by_owner",
+    "withdrawn_by_author",
+    "closed_by_system",
+    "invitation_sent",
+    "invitation_accepted",
+    "member_removed",
+    "ownership_transferred",
+    "collaborator_added",
+    "collaborator_removed"
+  ],
+  "error_codes": [
+    {
+      "code": "not_found",
+      "http": 404,
+      "scenes": [
+        "项目不存在 / 无权访问 / 资源不存在"
+      ]
+    },
+    {
+      "code": "forbidden",
+      "http": 403,
+      "scenes": [
+        "资源可见但操作不被允许",
+        "非发起人增删协作者",
+        "CSRF 令牌缺失或不匹配"
+      ]
+    },
+    {
+      "code": "missing_revision",
+      "http": 400,
+      "scenes": [
+        "合并未带 `expected_main_revision_token`"
+      ]
+    },
+    {
+      "code": "main_advanced",
+      "http": 409,
+      "scenes": [
+        "主干推进但无段落交集"
+      ]
+    },
+    {
+      "code": "conflict_detected",
+      "http": 409,
+      "scenes": [
+        "主干推进且有段落交集"
+      ]
+    },
+    {
+      "code": "self_review_no_longer_valid",
+      "http": 409,
+      "scenes": [
+        "自审资格复核失败"
+      ]
+    },
+    {
+      "code": "assignee_invalid",
+      "http": 400,
+      "scenes": [
+        "指派候选非法（发起人、协作者、非有效成员）"
+      ]
+    },
+    {
+      "code": "invite_role_invalid",
+      "http": 400,
+      "scenes": [
+        "邀请授予 OWNER"
+      ]
+    },
+    {
+      "code": "page_size_exceeded",
+      "http": 400,
+      "scenes": [
+        "页大小超过 100"
+      ]
+    },
+    {
+      "code": "invalid_cursor",
+      "http": 400,
+      "scenes": [
+        "游标非法或篡改"
+      ]
+    },
+    {
+      "code": "invite_invalid",
+      "http": 410,
+      "scenes": [
+        "邀请过期 / 撤销 / 已用 / 身份不符 / 邮箱未验证"
+      ]
+    },
+    {
+      "code": "project_archived",
+      "http": 410,
+      "scenes": [
+        "项目已归档"
+      ]
+    },
+    {
+      "code": "invalid_transition",
+      "http": 409,
+      "scenes": [
+        "非法状态迁移（含越状态撤回、对终态操作）"
+      ]
+    },
+    {
+      "code": "transfer_target_invalid",
+      "http": 400,
+      "scenes": [
+        "交接对象非法（非有效成员 / 自交接）"
+      ]
+    },
+    {
+      "code": "active_mr_exists",
+      "http": 409,
+      "scenes": [
+        "单人项目已有未结 MR 时新建"
+      ]
+    },
+    {
+      "code": "collaborator_invalid",
+      "http": 400,
+      "scenes": [
+        "协作者非法（非 AUTHOR / 为 assignee / 为 OWNER / 为发起人 / 超上限）"
+      ]
+    },
+    {
+      "code": "invalid_request",
+      "http": 400,
+      "scenes": [
+        "请求体 / 查询参数校验失败（类型、长度、未知字段、枚举非法）",
+        "注册邮箱已存在（统一提示「该邮箱不可用」）"
+      ]
+    },
+    {
+      "code": "unauthenticated",
+      "http": 401,
+      "scenes": [
+        "未登录或会话失效（仅认证接口与前端显式登录入口）"
+      ]
+    },
+    {
+      "code": "invalid_credentials",
+      "http": 401,
+      "scenes": [
+        "登录失败（邮箱不存在或密码错误，统一提示）"
+      ]
+    },
+    {
+      "code": "rate_limited",
+      "http": 429,
+      "scenes": [
+        "登录 / 注册触发限流"
+      ]
+    }
+  ],
+  "roles": [
+    "OWNER",
+    "AUTHOR",
+    "REVIEWER",
+    "READER"
+  ],
+  "invite_roles": [
+    "AUTHOR",
+    "REVIEWER"
+  ],
+  "thread_status": [
+    "open",
+    "resolved"
+  ],
+  "source_types": [
+    "branch_commit",
+    "main_revision"
+  ],
+  "transitions": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T6",
+    "T7",
+    "T8",
+    "T9",
+    "T10",
+    "T11",
+    "T12",
+    "T13",
+    "T14",
+    "T15",
+    "T16",
+    "T16a",
+    "T17",
+    "T18",
+    "T19",
+    "T20",
+    "T21"
+  ],
+  "qa_transitions": [
+    "N1",
+    "N2",
+    "T1",
+    "T10",
+    "T11",
+    "T12",
+    "T13",
+    "T14",
+    "T15",
+    "T16",
+    "T16a",
+    "T17",
+    "T18",
+    "T19",
+    "T2",
+    "T20",
+    "T21",
+    "T3",
+    "T4",
+    "T5",
+    "T6",
+    "T7",
+    "T8",
+    "T9"
+  ]
+}

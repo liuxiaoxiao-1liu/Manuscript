@@ -1,0 +1,70 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  docs-and-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装生成脚本依赖
+        run: python3 -m pip install --quiet pyyaml
+      - name: 文档与契约一致性
+        run: python3 scripts/check-docs.py
+      - name: 契约未过期
+        run: python3 scripts/gen-contracts.py --check
+      - name: 设计令牌未过期
+        run: python3 scripts/gen-tokens.py --check
+
+  node:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgres://manuscript:manuscript@localhost:5432/manuscript
+      SESSION_SECRET: ci-only-secret-value-with-32-characters
+      CURSOR_SECRET: ci-only-cursor-secret-with-32-characters
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: manuscript
+          POSTGRES_PASSWORD: manuscript
+          POSTGRES_DB: manuscript
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U manuscript -d manuscript"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+      - name: 格式检查
+        run: pnpm format:check
+      - name: Lint
+        run: pnpm lint
+      - name: 类型检查
+        run: pnpm typecheck
+      - name: 应用数据库迁移
+        run: pnpm db:migrate
+      - name: 单元与集成测试
+        run: pnpm test
+      - name: 密钥扫描
+        run: pnpm secretlint
+      - name: 构建
+        run: pnpm build
+      - name: 依赖扫描
+        run: pnpm audit --prod --audit-level high
