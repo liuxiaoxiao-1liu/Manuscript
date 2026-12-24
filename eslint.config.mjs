@@ -29,6 +29,21 @@ export default tseslint.config(
   },
   ...tseslint.configs.recommended,
   {
+    files: ["**/*.{ts,tsx}"],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      // 07 §9：启用 type-aware 规则拦截未处理 Promise 与误用 async 函数。
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+    },
+  },
+  {
     files: ["app/**/*.{ts,tsx}"],
     plugins: {
       "@next/next": nextPlugin,
@@ -93,6 +108,22 @@ export default tseslint.config(
             {
               group: ["next", "next/*", "react", "react-dom", "app/*"],
               message: "领域与数据层不得依赖框架或页面（07 §3）",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["server/services/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["next", "next/*", "react", "react-dom", "app/*", "worker/*"],
+              message: "服务层不得依赖框架、页面或 worker 进程（07 §3）",
             },
           ],
         },

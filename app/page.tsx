@@ -29,7 +29,7 @@ export default function HomePage() {
           作者在分支写作并提交合并请求，主编指派审稿人，审稿人通过或请求修改，主编合并进主干；公开页只展示已合并的主干内容。
         </p>
       </Card>
-      <ul className="grid gap-4 sm:grid-cols-2">
+      <ul className="grid gap-md sm:grid-cols-2">
         {ENTRY_LINKS.map((entry) => (
           <li key={entry.href}>
             <Card>
@@ -39,7 +39,7 @@ export default function HomePage() {
               >
                 {entry.title}
               </Link>
-              <p className="mt-2 text-body-sm text-on-surface-variant">{entry.description}</p>
+              <p className="mt-xs text-body-sm text-on-surface-variant">{entry.description}</p>
             </Card>
           </li>
         ))}

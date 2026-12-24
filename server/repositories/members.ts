@@ -1,7 +1,7 @@
 import { and, countDistinct, eq, isNull } from "drizzle-orm";
 
 import type { ProjectRole } from "../../contracts/enums";
-import { memberRemovalEvents, projectMembers } from "../../db/schema";
+import { memberRemovalEvents, projectMembers, users } from "../../db/schema";
 import { OWNER_ROLE } from "./contract-bindings";
 import type { Executor, Transaction } from "./db-types";
 import type { LockTracker } from "./lock-order";
@@ -32,6 +32,23 @@ export async function listActiveMemberRows(
   return executor
     .select(memberColumns)
     .from(projectMembers)
+    .where(activeMemberFilter(projectId))
+    .orderBy(projectMembers.joinedAt, projectMembers.userId, projectMembers.role);
+}
+
+export interface ActiveMemberRowWithName extends MemberRow {
+  readonly displayName: string;
+}
+
+// 成员列表需要展示显示名：一次 JOIN users 取回，避免按成员逐条回查（07 §8.2）。
+export async function listActiveMemberRowsWithNames(
+  executor: Executor,
+  projectId: string,
+): Promise<ActiveMemberRowWithName[]> {
+  return executor
+    .select({ ...memberColumns, displayName: users.displayName })
+    .from(projectMembers)
+    .innerJoin(users, eq(users.id, projectMembers.userId))
     .where(activeMemberFilter(projectId))
     .orderBy(projectMembers.joinedAt, projectMembers.userId, projectMembers.role);
 }

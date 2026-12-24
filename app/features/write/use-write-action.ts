@@ -3,7 +3,7 @@
 // 写操作组件共用的提交状态：pending 禁用、错误分流、把跳转交给页面组件执行
 // （页面组件持有 buildLoginHref / notFound，避免 features 依赖页面目录）。
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ApiError } from "../../shared/api/client";
 import { classifyWriteError, type WriteErrorDecision } from "./error-routing";
@@ -26,6 +26,8 @@ export interface WriteActionState<T> {
 export function useWriteAction<T>(): WriteActionState<T> {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [error, setError] = useState<WriteErrorDecision | null>(null);
+  // 同步锁：state 在同一渲染帧内尚未更新，连续快速点击时用 ref 立即拦截重复提交。
+  const pendingRef = useRef(false);
 
   const reportError = (cause: ApiError): WriteErrorDecision => {
     const decision = classifyWriteError(cause);
@@ -36,9 +38,10 @@ export function useWriteAction<T>(): WriteActionState<T> {
   const clearError = (): void => setError(null);
 
   const run = async (key: string, request: WriteRequestSpec): Promise<WriteRunResult<T>> => {
-    if (pendingKey !== null) {
+    if (pendingRef.current) {
       return { ok: false, decision: null };
     }
+    pendingRef.current = true;
     setPendingKey(key);
     setError(null);
     try {
@@ -47,6 +50,7 @@ export function useWriteAction<T>(): WriteActionState<T> {
       if (!(cause instanceof ApiError)) throw cause;
       return { ok: false, decision: reportError(cause) };
     } finally {
+      pendingRef.current = false;
       setPendingKey(null);
     }
   };

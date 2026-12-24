@@ -65,8 +65,14 @@ async function roundRow(
 
 suite("成员变化建轮带基线：T18 / T16a 后 T7 复算与冲突面板", () => {
   const prefixes: string[] = [];
+  let subSeq = 0;
   let handle: DatabaseHandle | undefined;
   let release: (() => Promise<void>) | undefined;
+
+  const nextSubPrefix = (label: string): string => {
+    subSeq += 1;
+    return `it-cmd-membership-${label}-round-${String(subSeq)}`;
+  };
 
   function database(): DatabaseHandle {
     if (handle === undefined) {
@@ -93,7 +99,7 @@ suite("成员变化建轮带基线：T18 / T16a 后 T7 复算与冲突面板", (
   it("T18（已通过态审稿人被移除）：新轮次带 base/head，主干推进后 T7 判冲突且面板产出冲突段", async () => {
     const db = database().db;
     const deps: MrCommandDeps = { db, now: TEST_NOW };
-    const sub = `it-cmd-membership-t18-round-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const sub = nextSubPrefix("t18");
     prefixes.push(sub);
     const scenario = await seedMergeScenario(db, sub);
     const [p1] = await allocateParagraphs(db, scenario.projectId, 1);
@@ -192,7 +198,7 @@ suite("成员变化建轮带基线：T18 / T16a 后 T7 复算与冲突面板", (
   it("T16a（邀请接受成员增至 2）：新轮次带 base/head，主干推进后 T7 判冲突且面板产出冲突段", async () => {
     const db = database().db;
     const deps: MrCommandDeps = { db, now: TEST_NOW };
-    const sub = `it-cmd-membership-t16a-round-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const sub = nextSubPrefix("t16a");
     prefixes.push(sub);
     const scenario = await seedMergeScenario(db, sub, { solo: true });
     const [p1] = await allocateParagraphs(db, scenario.projectId, 1);

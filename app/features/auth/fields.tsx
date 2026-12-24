@@ -35,7 +35,7 @@ export function TextField({ id, label, hint, error, className, ...rest }: TextFi
         {...rest}
       />
       {error === undefined ? null : (
-        <p id={errorId} className="text-body-sm text-secondary">
+        <p id={errorId} role="alert" className="text-body-sm text-secondary">
           {error}
         </p>
       )}

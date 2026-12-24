@@ -3,8 +3,9 @@
  *
  * 锁序固定为 项目行 → MR 行 → 主干行；事务内只做数据库写入与通知 outbox（02 §5、§6、07 §8.2）。
  */
-import { actorOf, ErrorCodes, MAX_MERGE_RETRIES, planMerge } from "@server/domain";
+import { actorOf, ErrorCodes, MAX_MERGE_RETRIES, planMerge, Status } from "@server/domain";
 import type { ProjectSnapshot } from "@server/domain";
+import { createLogger } from "@server/observability/logger";
 import type { LockTracker, Transaction } from "@server/repositories";
 import { claimMergeIdempotency, createLockTracker, lockMainHead } from "@server/repositories";
 
@@ -12,6 +13,7 @@ import type { LockedMr } from "./context";
 import { lockMrSnapshot, lockProjectSnapshot } from "./context";
 import { loadApprovedConflict } from "./merge-content";
 import { handleCompleted, handleDuplicate, handleRejected } from "./merge-outcome";
+import { reconcileApproved } from "./merge-review";
 import {
   buildContext,
   failure,
@@ -93,6 +95,21 @@ async function executeMergeAttempt(
   return continueClaimed(context, transaction, { project, locked, tracker, attempt });
 }
 
+const reconcileLogger = createLogger("mr-commands", "error");
+
+// 02 §3 T8：主干前进后，同项目其它「已通过待合并」MR 需要复算冲突或刷新锚点。
+// 合并事务已提交，逐条复算放在事务外的新事务内执行，失败只记日志不回滚已完成的合并。
+async function reconcileAfterMerge(projectId: string, deps: MrCommandDeps): Promise<void> {
+  try {
+    await reconcileApproved(projectId, deps);
+  } catch (error) {
+    reconcileLogger.error("merge 后 T8 复算失败", {
+      projectId,
+      error: error instanceof Error ? { name: error.name, message: error.message } : String(error),
+    });
+  }
+}
+
 /** T10 / T11：合并入口，四步顺序不可调（02 §5）。 */
 export async function mergeMr(
   actorId: string | null,
@@ -108,9 +125,13 @@ export async function mergeMr(
   const context = buildContext(actorId, projectId, mrId, input, clientRequestId, deps);
   for (let attempt = 0; attempt <= MAX_MERGE_RETRIES; attempt += 1) {
     try {
-      return await context.db.transaction((transaction) =>
+      const result = await context.db.transaction((transaction) =>
         executeMergeAttempt(context, transaction, attempt),
       );
+      if (result.ok && result.status === Status.Merged) {
+        await reconcileAfterMerge(projectId, deps);
+      }
+      return result;
     } catch (error) {
       if (error instanceof MergeRetrySignal) {
         if (attempt < MAX_MERGE_RETRIES) {

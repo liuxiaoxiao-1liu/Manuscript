@@ -62,43 +62,24 @@ function NotificationRow({ item }: { item: NotificationItem }) {
   );
 }
 
-export default async function NotificationsPage({
-  searchParams,
+function NotificationsContent({
+  data,
+  nextHref,
 }: {
-  searchParams: Promise<SearchParams>;
+  readonly data: NotificationList;
+  readonly nextHref: string | null;
 }) {
-  const { cursor, snapshotToken } = await readPaging(searchParams);
-  const query = buildQueryString({ cursor, snapshot_token: snapshotToken });
-  const result = await readResource<NotificationList>(
-    buildListQuery("/api/notifications", { cursor, snapshotToken }),
-  );
-
-  if (result.kind === "failure") {
-    // 401 先于 404 判断：项目内资源才用 404 表达不可见（01-common §8）。
-    if (shouldRedirectToLogin(result.error.code)) {
-      redirect(buildLoginHref("/notifications", query));
-    }
-    if (shouldNotFound(result.error.code)) notFound();
-    return (
-      <PageShell title="站内通知">
-        <FailureBlock error={result.error} />
-      </PageShell>
-    );
-  }
-
-  const nextHref = nextPageHref("/notifications", result.data);
-
   return (
     <PageShell title="站内通知" description="只展示事件类型与时间，不含标题、正文与成员信息">
       {/* 未读数取接口顶层字段，与列表同源，不本地累加（03-frontend §7）。 */}
       <p className="text-body-sm text-on-surface-variant">
-        未读 {result.data.unread_count} 条 · 共 {result.data.total} 条
+        未读 {data.unread_count} 条 · 共 {data.total} 条
       </p>
-      {result.data.items.length === 0 ? (
+      {data.items.length === 0 ? (
         <EmptyBlock message="暂无通知" />
       ) : (
         <ul className="space-y-sm">
-          {result.data.items.map((item) => (
+          {data.items.map((item) => (
             <li key={item.notification_id}>
               <NotificationRow item={item} />
             </li>
@@ -114,5 +95,35 @@ export default async function NotificationsPage({
         </Link>
       )}
     </PageShell>
+  );
+}
+
+export default async function NotificationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const { cursor, snapshotToken } = await readPaging(searchParams);
+  const query = buildQueryString({ cursor, snapshot_token: snapshotToken });
+  const result = await readResource<NotificationList>(
+    buildListQuery("/api/notifications", { cursor, snapshotToken }),
+  );
+  if (result.kind === "failure") {
+    // 401 先于 404 判断：项目内资源才用 404 表达不可见（01-common §8）。
+    if (shouldRedirectToLogin(result.error.code)) {
+      redirect(buildLoginHref("/notifications", query));
+    }
+    if (shouldNotFound(result.error.code)) notFound();
+    return (
+      <PageShell title="站内通知">
+        <FailureBlock error={result.error} />
+      </PageShell>
+    );
+  }
+  return (
+    <NotificationsContent
+      data={result.data}
+      nextHref={nextPageHref("/notifications", result.data)}
+    />
   );
 }

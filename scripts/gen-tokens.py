@@ -6,6 +6,7 @@
   python3 scripts/gen-tokens.py --check    # 只校验是否与文档一致，不一致退出 1
 """
 
+import argparse
 import json
 import re
 import sys
@@ -18,7 +19,9 @@ SOURCE = ROOT / "docs" / "dev" / "06-design-system.md"
 OUT_DIR = ROOT / "contracts"
 
 FONT_STACKS = {
-    "Noto Serif": '"Noto Serif", ui-serif, Georgia, serif',
+    "Noto Serif": (
+        '"Noto Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", ui-serif, Georgia, serif'
+    ),
     "Inter": "Inter, ui-sans-serif, system-ui, sans-serif",
     "JetBrains Mono": '"JetBrains Mono", ui-monospace, SFMono-Regular, monospace',
 }
@@ -88,10 +91,17 @@ def render_ts(tokens) -> str:
     return f"{header}export const DESIGN_TOKENS = {body} as const;\n\nexport type DesignTokens = typeof DESIGN_TOKENS;\n"
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="从 06 设计文档生成或校验设计令牌")
+    parser.add_argument("--check", action="store_true", help="只校验是否与文档一致，不写文件")
+    return parser.parse_args()
+
+
 def main() -> int:
+    args = parse_args()
     tokens = load_tokens()
     targets = {"tokens.css": render_css, "tokens.ts": render_ts}
-    check = "--check" in sys.argv
+    check = args.check
     stale = []
 
     for name, render in targets.items():

@@ -43,21 +43,14 @@ function hasValidShape(input: ChangePasswordInput): boolean {
   return input.currentSessionId !== "";
 }
 
-export async function changePassword(
+async function verifyCurrentPassword(
   ctx: AuthContext,
   userId: string,
-  input: ChangePasswordInput,
-): Promise<AuthOutcome<ChangePasswordResult>> {
-  if (!hasValidShape(input)) {
-    return authFailure(INVALID_REQUEST);
-  }
-  if (checkPasswordPolicy(input.newPassword, ctx.config.password) !== null) {
-    return authFailure(INVALID_REQUEST);
-  }
+  currentPassword: string,
+): Promise<AuthOutcome<ChangePasswordResult> | null> {
   if (userId === "") {
     return authFailure(UNAUTHENTICATED);
   }
-
   const user = await findUserById(ctx.db, userId);
   if (user === null) {
     return authFailure(UNAUTHENTICATED);
@@ -66,12 +59,25 @@ export async function changePassword(
     // 与登录同口径：不可登录的哨兵行按凭据不匹配处理（02 §14.2「必备性」）。
     return authFailure(INVALID_CREDENTIALS);
   }
+  const matched = await ctx.hasher.verify(user.passwordHash, currentPassword);
+  return matched ? null : authFailure(INVALID_CREDENTIALS);
+}
 
-  const matched = await ctx.hasher.verify(user.passwordHash, input.currentPassword);
-  if (!matched) {
-    return authFailure(INVALID_CREDENTIALS);
+export async function changePassword(
+  ctx: AuthContext,
+  userId: string,
+  input: ChangePasswordInput,
+): Promise<AuthOutcome<ChangePasswordResult>> {
+  if (
+    !hasValidShape(input) ||
+    checkPasswordPolicy(input.newPassword, ctx.config.password) !== null
+  ) {
+    return authFailure(INVALID_REQUEST);
   }
-
+  const authFailureResult = await verifyCurrentPassword(ctx, userId, input.currentPassword);
+  if (authFailureResult !== null) {
+    return authFailureResult;
+  }
   const passwordHash = await hashPasswordForStorage(
     ctx.hasher,
     ctx.config.password,

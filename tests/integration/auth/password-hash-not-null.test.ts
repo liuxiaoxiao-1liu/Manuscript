@@ -4,6 +4,7 @@
  * 覆盖：存量空值回填的哨兵值无法登录（invalid_credentials）、
  * schema 约束拒绝 NULL、库内不存在 NULL 行。
  */
+import { silentLogger } from "../../support/silent-logger";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 
@@ -16,7 +17,6 @@ import {
   login,
   register,
 } from "@server/auth";
-import type { Logger } from "@server/observability/logger";
 
 import { probeDatabase, reportSkip } from "../support/database";
 import { cleanupAuthPrefix, connectAuthDatabase, createAuthPrefix, emailFor } from "./support";
@@ -26,12 +26,6 @@ reportSkip(probe);
 const suite = probe.available ? describe : describe.skip;
 
 const PASSWORD = "correct horse battery";
-const silentLogger: Logger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 
 suite("password_hash NOT NULL 迁移与哨兵值（02 §14.2）", () => {
   const prefix = createAuthPrefix("password-hash");

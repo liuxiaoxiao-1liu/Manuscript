@@ -27,7 +27,8 @@ import { isBranchWritable } from "./branches";
 import { resolveExecutor, resolveNow, resolveSecret, type ReadServiceDeps } from "./deps";
 import type { BranchLatestMr, BranchListItem, BranchListResult } from "./dto";
 import { requireStringSortKey, resolvePageQuery, type PageQuery } from "./list-query";
-import { listCollaboratorIdsByMr, loadProjectById } from "./read-store";
+import { loadProjectById } from "./read-store";
+import type { ProjectReadModel } from "./read-store";
 
 const BRANCH_SORT_KEY = sql<string>`to_char(${branches.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
@@ -40,14 +41,15 @@ const branchPageColumns = {
   sortKey: BRANCH_SORT_KEY,
 } as const;
 
-const mrColumns = {
+const rankedMrColumns = {
   id: mergeRequests.id,
   branchId: mergeRequests.branchId,
-  authorId: mergeRequests.authorId,
-  assigneeId: mergeRequests.assigneeId,
   status: mergeRequests.status,
   roundNumber: mergeRequests.roundNumber,
-  createdAt: mergeRequests.createdAt,
+  rank: sql<number>`row_number() over (
+    partition by ${mergeRequests.branchId}
+    order by ${mergeRequests.createdAt} desc, ${mergeRequests.id} desc
+  )`.as("rank"),
 } as const;
 
 /** 01 §5 分支列表行：作者看自己 + 协作，审稿人看被指派 MR 对应的分支，主编看全部。 */
@@ -89,41 +91,45 @@ function cursorCondition(cursor: CursorPayload): SQL {
   return sql`(${branches.createdAt}, ${branches.id}) < (${cursor.sortKey}::timestamptz, ${cursor.id}::text)`;
 }
 
-function mrVisibleTo(
-  scope: MrVisibilityScope,
-  row: { authorId: string; assigneeId: string | null },
-  collaboratorIds: readonly string[],
-): boolean {
+function mrScopeCondition(scope: MrVisibilityScope): SQL | undefined {
   if (scope.kind === "all") {
-    return true;
+    return undefined;
   }
   if (scope.kind === "none") {
-    return false;
+    return sql`false`;
   }
-  if (scope.relations.includes("author") && row.authorId === scope.userId) {
-    return true;
+  const parts: SQL[] = [];
+  if (scope.relations.includes("author")) {
+    parts.push(eq(mergeRequests.authorId, scope.userId));
   }
-  if (scope.relations.includes("assignee") && row.assigneeId === scope.userId) {
-    return true;
+  if (scope.relations.includes("assignee")) {
+    parts.push(eq(mergeRequests.assigneeId, scope.userId));
   }
-  return scope.relations.includes("collaborator") && collaboratorIds.includes(scope.userId);
+  if (scope.relations.includes("collaborator")) {
+    parts.push(sql`exists (
+      select 1 from merge_request_collaborators
+      where merge_request_collaborators.mr_id = ${mergeRequests.id}
+        and merge_request_collaborators.user_id = ${scope.userId}
+    )`);
+  }
+  return or(...parts) ?? sql`false`;
 }
 
-export async function listBranches(
-  actorId: string | null,
-  projectId: string,
-  query: PageQuery = {},
-  deps: ReadServiceDeps = {},
-): Promise<BranchListResult> {
-  const executor = resolveExecutor(deps);
-  const now = resolveNow(deps);
-  const secret = resolveSecret(deps);
+interface AuthorizedBranchList {
+  readonly project: ProjectReadModel;
+  readonly actorId: string;
+  readonly scope: BranchVisibilityScope;
+}
 
+async function authorizeBranchList(
+  executor: ReturnType<typeof resolveExecutor>,
+  projectId: string,
+  actorId: string | null,
+): Promise<AuthorizedBranchList> {
   const project = await loadProjectById(executor, projectId);
   if (project === null) {
     throw notVisible();
   }
-
   const actor = actorOf(actorId);
   const decision = decideResourceAccess({
     project: project.snapshot,
@@ -133,18 +139,19 @@ export async function listBranches(
   if (!decision.visible) {
     throw new HttpBoundaryError(decision.code);
   }
-
   const scope = branchVisibilityScope(project.snapshot, actor);
   if (scope.kind === "none" || actorId === null) {
     throw notVisible();
   }
+  return { project, actorId, scope };
+}
 
-  const page = resolvePageQuery(query, {
-    scope: `branch_list:${projectId}`,
-    userId: actorId,
-    secret,
-    now,
-  });
+async function loadBranchPage(
+  executor: ReturnType<typeof resolveExecutor>,
+  projectId: string,
+  scope: BranchVisibilityScope,
+  page: { readonly pageSize: number; readonly cursor: CursorPayload | null },
+) {
   const cursor =
     page.cursor === null
       ? null
@@ -154,7 +161,6 @@ export async function listBranches(
     branchScopeCondition(scope),
     cursor === null ? undefined : cursorCondition(cursor),
   ];
-
   const [rows, totalRows] = await Promise.all([
     executor
       .select(branchPageColumns)
@@ -167,74 +173,106 @@ export async function listBranches(
       .from(branches)
       .where(and(eq(branches.projectId, projectId), branchScopeCondition(scope))),
   ]);
+  return { rows, total: totalRows[0]?.total ?? 0 };
+}
 
+async function loadLatestMrs(
+  executor: ReturnType<typeof resolveExecutor>,
+  projectId: string,
+  branchIds: readonly string[],
+  mrScope: MrVisibilityScope,
+): Promise<Map<string, BranchLatestMr>> {
+  if (branchIds.length === 0) {
+    return new Map();
+  }
+  const ranked = executor
+    .select(rankedMrColumns)
+    .from(mergeRequests)
+    .where(
+      and(
+        eq(mergeRequests.projectId, projectId),
+        inArray(mergeRequests.branchId, [...branchIds]),
+        mrScopeCondition(mrScope),
+      ),
+    )
+    .as("ranked_mrs");
+  const rows = await executor
+    .select({
+      id: ranked.id,
+      branchId: ranked.branchId,
+      status: ranked.status,
+      roundNumber: ranked.roundNumber,
+    })
+    .from(ranked)
+    .where(eq(ranked.rank, 1));
+  return new Map(
+    rows.map((row) => [
+      row.branchId,
+      { mr_id: row.id, status: row.status, round_number: row.roundNumber },
+    ]),
+  );
+}
+
+async function loadOwnerNames(
+  executor: ReturnType<typeof resolveExecutor>,
+  ownerIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (ownerIds.length === 0) {
+    return new Map();
+  }
+  const rows = await executor
+    .select({ id: users.id, displayName: users.displayName })
+    .from(users)
+    .where(inArray(users.id, [...ownerIds]));
+  return new Map(rows.map((row) => [row.id, row.displayName]));
+}
+
+export async function listBranches(
+  actorId: string | null,
+  projectId: string,
+  query: PageQuery = {},
+  deps: ReadServiceDeps = {},
+): Promise<BranchListResult> {
+  const executor = resolveExecutor(deps);
+  const secret = resolveSecret(deps);
+  const {
+    project,
+    scope,
+    actorId: authorizedActorId,
+  } = await authorizeBranchList(executor, projectId, actorId);
+  const page = resolvePageQuery(query, {
+    scope: `branch_list:${projectId}`,
+    userId: authorizedActorId,
+    secret,
+    now: resolveNow(deps),
+  });
+  const { rows, total } = await loadBranchPage(executor, projectId, scope, page);
   const pageRows = rows.slice(0, page.pageSize);
   const branchIds = pageRows.map((row) => row.id);
   const ownerIds = [...new Set(pageRows.map((row) => row.ownerId))];
-
-  const [ownerRows, mrRows] = await Promise.all([
-    ownerIds.length === 0
-      ? Promise.resolve([])
-      : executor
-          .select({ id: users.id, displayName: users.displayName })
-          .from(users)
-          .where(inArray(users.id, ownerIds)),
-    branchIds.length === 0
-      ? Promise.resolve([])
-      : executor
-          .select(mrColumns)
-          .from(mergeRequests)
-          .where(
-            and(eq(mergeRequests.projectId, projectId), inArray(mergeRequests.branchId, branchIds)),
-          ),
+  const [ownerName, latestByBranch] = await Promise.all([
+    loadOwnerNames(executor, ownerIds),
+    loadLatestMrs(
+      executor,
+      projectId,
+      branchIds,
+      mrVisibilityScope(project.snapshot, actorOf(authorizedActorId)),
+    ),
   ]);
-
-  const collaborators = await listCollaboratorIdsByMr(
-    executor,
-    mrRows.map((row) => row.id),
-  );
-  const mrScope = mrVisibilityScope(project.snapshot, actor);
-  const latestByBranch = new Map<string, BranchLatestMr>();
-  const sortedMrs = [...mrRows].sort(
-    (left, right) =>
-      right.createdAt.getTime() - left.createdAt.getTime() || right.id.localeCompare(left.id),
-  );
-  for (const row of sortedMrs) {
-    if (latestByBranch.has(row.branchId)) {
-      continue;
-    }
-    if (!mrVisibleTo(mrScope, row, collaborators.get(row.id) ?? [])) {
-      continue;
-    }
-    latestByBranch.set(row.branchId, {
-      mr_id: row.id,
-      status: row.status,
-      round_number: row.roundNumber,
-    });
-  }
-
-  const ownerName = new Map(ownerRows.map((row) => [row.id, row.displayName]));
   const items: BranchListItem[] = pageRows.map((row) => ({
     branch_id: row.id,
     name: row.name,
     owner_id: row.ownerId,
     owner_display_name: ownerName.get(row.ownerId) ?? "",
     abandoned_mark: row.abandonedMark,
-    writable: isBranchWritable(actorId, row.ownerId, project.snapshot.archived),
+    writable: isBranchWritable(authorizedActorId, row.ownerId, project.snapshot.archived),
     latest_mr: latestByBranch.get(row.id) ?? null,
     created_at: row.createdAt.toISOString(),
   }));
-
   const lastRow = pageRows.at(-1);
   const nextCursor =
     rows.length > page.pageSize && lastRow !== undefined
       ? createCursorCodec(secret).encode({ sortKey: lastRow.sortKey, id: lastRow.id })
       : null;
-
-  return createListEnvelope({
-    items,
-    total: totalRows[0]?.total ?? 0,
-    nextCursor,
-    snapshotToken: page.snapshotToken,
-  });
+  return createListEnvelope({ items, total, nextCursor, snapshotToken: page.snapshotToken });
 }

@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, countDistinct, eq, isNull, sql } from "drizzle-orm";
 
 import type { ProjectRole } from "../../contracts/enums";
 import { projectMembers, projects } from "../../db/schema";
@@ -102,26 +102,63 @@ export interface MemberProjectEntry {
   readonly roles: readonly ProjectRole[];
 }
 
-// 01 §5.1：跨项目视图以 user_id 为界，一次 join + 聚合，禁止逐项目回查（07 §8.2 禁止 N+1）。
-export async function listProjectsForUser(
+export interface MemberProjectCursor {
+  readonly sortKey: string;
+  readonly id: string;
+}
+
+export interface MemberProjectPageRow extends MemberProjectEntry {
+  readonly sortKey: string;
+}
+
+export interface MemberProjectPage {
+  readonly rows: readonly MemberProjectPageRow[];
+  readonly total: number;
+}
+
+const PROJECT_CREATED_SORT_KEY = sql<string>`to_char(${projects.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+// 01 §5.1：跨项目视图以 user_id 为界，可见集合先下推 SQL 再游标分页（02 §10）。
+export async function listProjectsForUserPage(
   executor: Executor,
   userId: string,
-): Promise<MemberProjectEntry[]> {
-  const rows = await executor
-    .select({
-      projectId: projects.id,
-      slug: projects.slug,
-      name: projects.name,
-      archivedAt: projects.archivedAt,
-      roles: sql<ProjectRole[]>`array_agg(distinct ${projectMembers.role}::text)`,
-    })
-    .from(projectMembers)
-    .innerJoin(projects, eq(projects.id, projectMembers.projectId))
-    .where(and(eq(projectMembers.userId, userId), isNull(projectMembers.removedAt)))
-    .groupBy(projects.id)
-    .orderBy(projects.createdAt, projects.id);
+  page: { readonly limit: number; readonly cursor: MemberProjectCursor | null },
+): Promise<MemberProjectPage> {
+  const membershipCondition = and(
+    eq(projectMembers.userId, userId),
+    isNull(projectMembers.removedAt),
+  );
+  const cursorCondition =
+    page.cursor === null
+      ? undefined
+      : sql`(${projects.createdAt}, ${projects.id}) > (${page.cursor.sortKey}::timestamptz, ${page.cursor.id}::text)`;
+  const [rows, totalRows] = await Promise.all([
+    executor
+      .select({
+        projectId: projects.id,
+        slug: projects.slug,
+        name: projects.name,
+        archivedAt: projects.archivedAt,
+        roles: sql<ProjectRole[]>`array_agg(distinct ${projectMembers.role}::text)`,
+        sortKey: PROJECT_CREATED_SORT_KEY,
+      })
+      .from(projectMembers)
+      .innerJoin(projects, eq(projects.id, projectMembers.projectId))
+      .where(and(membershipCondition, cursorCondition))
+      .groupBy(projects.id)
+      .orderBy(projects.createdAt, projects.id)
+      .limit(page.limit),
+    executor
+      .select({ total: countDistinct(projects.id) })
+      .from(projectMembers)
+      .innerJoin(projects, eq(projects.id, projectMembers.projectId))
+      .where(membershipCondition),
+  ]);
 
-  return rows.map((row) => ({ ...row, roles: row.roles ?? [] }));
+  return {
+    rows: rows.map((row) => ({ ...row, roles: row.roles ?? [] })),
+    total: totalRows[0]?.total ?? 0,
+  };
 }
 
 export interface InsertProjectInput {

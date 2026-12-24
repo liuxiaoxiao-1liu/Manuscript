@@ -93,3 +93,31 @@ export async function readJsonBody(request: Request): Promise<unknown> {
     throw invalidRequest(cause);
   }
 }
+
+/**
+ * DELETE / MR 动作等可选 body 场景：无 body、Content-Length=0 或纯空白视为未提供。
+ * 与 readJsonBody 共用同一 64 KiB 流式上限，禁止先 clone().text() 把超大 body 读进内存。
+ */
+export async function readOptionalJsonBody(request: Request): Promise<unknown | undefined> {
+  if (request.body === null) {
+    return undefined;
+  }
+  if (request.headers.get(CONTENT_LENGTH_HEADER)?.trim() === "0") {
+    return undefined;
+  }
+  if (exceedsDeclaredLength(request)) {
+    throw invalidRequest();
+  }
+  const text = await readRequestText(request);
+  if (text.trim() === "") {
+    return undefined;
+  }
+  if (!hasJsonContentType(request)) {
+    throw invalidRequest();
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (cause) {
+    throw invalidRequest(cause);
+  }
+}

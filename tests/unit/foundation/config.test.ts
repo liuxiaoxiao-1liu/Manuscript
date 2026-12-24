@@ -50,6 +50,8 @@ describe("合法 env 返回完整配置", () => {
       WORKER_POLL_INTERVAL_MS: 1000,
       OUTBOX_BATCH_SIZE: 20,
       OUTBOX_MAX_ATTEMPTS: 5,
+      TRUSTED_PROXY_HOPS: 1,
+      RATE_LIMIT_MAX_KEYS: 10000,
       LOG_LEVEL: "info",
     });
   });

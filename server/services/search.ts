@@ -7,9 +7,8 @@
  */
 import { createHash } from "node:crypto";
 
-import { or, sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
-import type { BranchVisibilityScope, MrVisibilityScope } from "@server/domain";
 import {
   actorOf,
   branchVisibilityScope,
@@ -27,16 +26,15 @@ import {
   type CursorPayload,
   type ListEnvelope,
 } from "@server/http";
-import { BRANCH_COMMIT_SOURCE, MAIN_REVISION_SOURCE } from "@server/repositories";
 import type { Executor } from "@server/repositories";
 
 import { resolveExecutor, resolveNow, resolveSecret, type ReadServiceDeps } from "./deps";
 import { requireStringSortKey, resolvePageQuery, type PageQuery } from "./list-query";
 import { loadProjectById, type ProjectReadModel } from "./read-store";
+import { SNIPPET_MAX_LENGTH, buildSearchUnionSql, type SearchShape } from "./search-sql";
 
 const SEARCH_QUERY_MIN_LENGTH = 1;
 const SEARCH_QUERY_MAX_LENGTH = 100;
-const SNIPPET_MAX_LENGTH = 200;
 
 export interface ProjectSearchQuery extends PageQuery {
   readonly q?: string | null;
@@ -90,137 +88,6 @@ export function escapeLikePattern(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }
 
-function orConditions(conditions: readonly SQL[]): SQL {
-  const combined = or(...conditions);
-  return combined ?? sql`false`;
-}
-
-function branchScopeCondition(scope: BranchVisibilityScope): SQL {
-  if (scope.kind === "all") {
-    return sql`true`;
-  }
-  if (scope.kind === "none") {
-    return sql`false`;
-  }
-  const parts: SQL[] = [];
-  if (scope.relations.includes("owner")) {
-    parts.push(sql`b.owner_id = ${scope.userId}`);
-  }
-  if (scope.relations.includes("collaborator")) {
-    parts.push(sql`exists (
-      select 1 from merge_request_collaborators mrc
-      join merge_requests mr_branch on mr_branch.id = mrc.mr_id
-      where mr_branch.branch_id = b.id
-        and mr_branch.project_id = b.project_id
-        and mrc.user_id = ${scope.userId}
-    )`);
-  }
-  if (scope.relations.includes("assignee")) {
-    parts.push(sql`exists (
-      select 1 from merge_requests mr_branch
-      where mr_branch.branch_id = b.id
-        and mr_branch.project_id = b.project_id
-        and mr_branch.assignee_id = ${scope.userId}
-    )`);
-  }
-  return orConditions(parts);
-}
-
-function mrScopeCondition(scope: MrVisibilityScope): SQL {
-  if (scope.kind === "all") {
-    return sql`true`;
-  }
-  if (scope.kind === "none") {
-    return sql`false`;
-  }
-  const parts: SQL[] = [];
-  if (scope.relations.includes("author")) {
-    parts.push(sql`mr.author_id = ${scope.userId}`);
-  }
-  if (scope.relations.includes("assignee")) {
-    parts.push(sql`mr.assignee_id = ${scope.userId}`);
-  }
-  if (scope.relations.includes("collaborator")) {
-    parts.push(sql`exists (
-      select 1 from merge_request_collaborators mrc
-      where mrc.mr_id = mr.id and mrc.user_id = ${scope.userId}
-    )`);
-  }
-  return orConditions(parts);
-}
-
-interface SearchShape {
-  readonly projectId: string;
-  readonly mainRevisionSeq: number;
-  readonly pattern: string;
-  readonly branchScope: BranchVisibilityScope;
-  readonly mrScope: MrVisibilityScope;
-}
-
-/**
- * 三类结果按统一列 `UNION ALL`：排序键前缀 `0:main` / `1:branch` / `2:comment`，
- * 保证顺序稳定且不依赖随机 UUID 的时间戳；`row_id` 提供复合游标的第二列。
- */
-function buildSearchUnionSql(shape: SearchShape): SQL {
-  const mainSelect = sql`
-    select 'paragraph'::text as kind,
-           'main'::text as source,
-           null::text as branch_id,
-           pv.paragraph_id::text as paragraph_id,
-           null::text as mr_id,
-           null::text as comment_id,
-           left(pv.content, ${SNIPPET_MAX_LENGTH}::int) as snippet,
-           ('0:main:' || lpad(pv.position::text, 10, '0') || ':' || pv.paragraph_id) as sort_key,
-           ('main:' || pv.paragraph_id) as row_id
-    from paragraph_versions pv
-    where pv.project_id = ${shape.projectId}
-      and pv.source_type = ${MAIN_REVISION_SOURCE}
-      and pv.source_id = ${String(shape.mainRevisionSeq)}
-      and pv.is_tombstone = false
-      and pv.content ilike ${shape.pattern} escape '\\'
-  `;
-  const branchSelect = sql`
-    select 'paragraph'::text as kind,
-           'branch'::text as source,
-           b.id::text as branch_id,
-           pv.paragraph_id::text as paragraph_id,
-           null::text as mr_id,
-           null::text as comment_id,
-           left(pv.content, ${SNIPPET_MAX_LENGTH}::int) as snippet,
-           ('1:branch:' || b.id || ':' || lpad(pv.position::text, 10, '0') || ':' || pv.paragraph_id) as sort_key,
-           ('branch:' || b.id || ':' || pv.paragraph_id) as row_id
-    from branches b
-    join lateral (
-      select bc.id from branch_commits bc where bc.branch_id = b.id order by bc.seq desc limit 1
-    ) head on true
-    join paragraph_versions pv
-      on pv.project_id = b.project_id
-     and pv.source_type = ${BRANCH_COMMIT_SOURCE}
-     and pv.source_id = head.id
-    where b.project_id = ${shape.projectId}
-      and pv.is_tombstone = false
-      and pv.content ilike ${shape.pattern} escape '\\'
-      and ${branchScopeCondition(shape.branchScope)}
-  `;
-  const commentSelect = sql`
-    select 'comment'::text as kind,
-           null::text as source,
-           null::text as branch_id,
-           null::text as paragraph_id,
-           mr.id::text as mr_id,
-           c.id::text as comment_id,
-           left(c.body, ${SNIPPET_MAX_LENGTH}::int) as snippet,
-           ('2:comment:' || mr.id || ':' || c.id) as sort_key,
-           ('comment:' || c.id) as row_id
-    from comments c
-    join merge_requests mr on mr.id = c.mr_id
-    where mr.project_id = ${shape.projectId}
-      and c.body ilike ${shape.pattern} escape '\\'
-      and ${mrScopeCondition(shape.mrScope)}
-  `;
-  return sql`${mainSelect} union all ${branchSelect} union all ${commentSelect}`;
-}
-
 // 用 type 而非 interface：`execute<T>` 约束 T extends Record<string, unknown>。
 // 同时所有列显式写出，兼容 noUncheckedIndexedAccess。
 type SearchRow = {
@@ -233,6 +100,7 @@ type SearchRow = {
   readonly snippet: string;
   readonly sort_key: string;
   readonly row_id: string;
+  readonly total_count: number;
 };
 
 function requireText(value: string | null, field: string): string {
@@ -277,13 +145,20 @@ async function querySearchPage(
 ): Promise<SearchRow[]> {
   const union = buildSearchUnionSql(shape);
   const cursorCondition =
-    cursor === null ? sql`true` : sql`(u.sort_key, u.row_id) > (${cursor.sortKey}, ${cursor.id})`;
+    cursor === null ? sql`true` : sql`(p.sort_key, p.row_id) > (${cursor.sortKey}, ${cursor.id})`;
+  // 先对完整可见结果集算 total_count 窗口，再按游标过滤取当前页：
+  // 一次查询同时得到 total 与分页行，重扫描从两次降为一次。
   const result = await executor.execute<SearchRow>(sql`
-    select u.kind, u.source, u.branch_id, u.paragraph_id, u.mr_id, u.comment_id,
-           u.snippet, u.sort_key, u.row_id
-    from (${union}) u
+    select p.kind, p.source, p.branch_id, p.paragraph_id, p.mr_id, p.comment_id,
+           p.snippet, p.sort_key, p.row_id, p.total_count
+    from (
+      select u.kind, u.source, u.branch_id, u.paragraph_id, u.mr_id, u.comment_id,
+             u.snippet, u.sort_key, u.row_id,
+             count(*) over()::int as total_count
+      from (${union}) u
+    ) p
     where ${cursorCondition}
-    order by u.sort_key asc, u.row_id asc
+    order by p.sort_key asc, p.row_id asc
     limit ${limit + 1}::int
   `);
   return result.rows;
@@ -327,6 +202,21 @@ function queryScope(projectId: string, q: string): string {
   return `project_search:${projectId}:${digest}`;
 }
 
+function toSearchCursor(cursor: CursorPayload | null): CursorPayload | null {
+  return cursor === null ? null : { sortKey: requireStringSortKey(cursor), id: cursor.id };
+}
+
+function nextSearchCursor(
+  secret: string,
+  rows: readonly SearchRow[],
+  pageRows: readonly SearchRow[],
+): string | null {
+  const lastRow = pageRows.at(-1);
+  return rows.length > pageRows.length && lastRow !== undefined
+    ? createCursorCodec(secret).encode({ sortKey: lastRow.sort_key, id: lastRow.row_id })
+    : null;
+}
+
 export async function searchProject(
   actorId: string | null,
   projectId: string,
@@ -338,17 +228,14 @@ export async function searchProject(
     throw notVisible();
   }
   const executor = resolveExecutor(deps);
+  const secret = resolveSecret(deps);
   const { project, actor } = await authorizeProjectSearch(executor, projectId, actorId);
   const page = resolvePageQuery(query, {
     scope: queryScope(projectId, q),
     userId: actorId,
-    secret: resolveSecret(deps),
+    secret,
     now: resolveNow(deps),
   });
-  const cursor =
-    page.cursor === null
-      ? null
-      : { sortKey: requireStringSortKey(page.cursor), id: page.cursor.id };
   const shape: SearchShape = {
     projectId,
     mainRevisionSeq: project.snapshot.mainRevisionSeq,
@@ -356,23 +243,17 @@ export async function searchProject(
     branchScope: branchVisibilityScope(project.snapshot, actor),
     mrScope: mrVisibilityScope(project.snapshot, actor),
   };
-  const [rows, total] = await Promise.all([
-    querySearchPage(executor, shape, cursor, page.pageSize),
-    countSearchRows(executor, shape),
-  ]);
+  const rows = await querySearchPage(executor, shape, toSearchCursor(page.cursor), page.pageSize);
   const pageRows = rows.slice(0, page.pageSize);
-  const lastRow = pageRows.at(-1);
-  const nextCursor =
-    rows.length > page.pageSize && lastRow !== undefined
-      ? createCursorCodec(resolveSecret(deps)).encode({
-          sortKey: lastRow.sort_key,
-          id: lastRow.row_id,
-        })
-      : null;
+  // 游标越过末页时窗口查询无行可返回，此时仅补一次 count 取 total。
+  const total =
+    rows[0]?.total_count !== undefined
+      ? Number(rows[0].total_count)
+      : await countSearchRows(executor, shape);
   return createListEnvelope({
     items: pageRows.map(mapSearchRow),
     total,
-    nextCursor,
+    nextCursor: nextSearchCursor(secret, rows, pageRows),
     snapshotToken: page.snapshotToken,
   });
 }

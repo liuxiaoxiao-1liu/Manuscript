@@ -81,6 +81,42 @@ const branchMrColumns = {
   updatedAt: mergeRequests.updatedAt,
 } as const;
 
+async function loadBranchForProject(
+  executor: ReturnType<typeof resolveExecutor>,
+  projectId: string,
+  branchId: string,
+) {
+  const branchRows = await executor
+    .select(branchColumns)
+    .from(branches)
+    .where(eq(branches.id, branchId))
+    .limit(1);
+  const branch = branchRows[0];
+  // 01 §1：所有项目内查询必须带 project_id，跨项目 ID 一律按不存在处理。
+  if (branch === undefined || branch.projectId !== projectId) {
+    throw notVisible();
+  }
+  return branch;
+}
+
+async function loadRelatedMrs(
+  executor: ReturnType<typeof resolveExecutor>,
+  projectId: string,
+  branch: { readonly id: string; readonly ownerId: string; readonly abandonedMark: boolean },
+) {
+  const mrRows = await executor
+    .select(branchMrColumns)
+    .from(mergeRequests)
+    .where(and(eq(mergeRequests.projectId, projectId), eq(mergeRequests.branchId, branch.id)))
+    .orderBy(asc(mergeRequests.createdAt), asc(mergeRequests.id));
+  const collaborators = await listCollaboratorIdsByMr(
+    executor,
+    mrRows.map((row) => row.id),
+  );
+  const branchFacts = { ownerId: branch.ownerId, abandoned: branch.abandonedMark };
+  return mrRows.map((row) => toMrSnapshot(row, collaborators.get(row.id) ?? [], branchFacts));
+}
+
 export async function getBranchDetail(
   actorId: string | null,
   projectId: string,
@@ -92,55 +128,27 @@ export async function getBranchDetail(
   if (project === null) {
     throw notVisible();
   }
-
-  const branchRows = await executor
-    .select(branchColumns)
-    .from(branches)
-    .where(eq(branches.id, branchId))
-    .limit(1);
-  const branch = branchRows[0];
-  // 01 §1：所有项目内查询必须带 project_id，跨项目 ID 一律按不存在处理。
-  if (branch === undefined || branch.projectId !== projectId) {
-    throw notVisible();
-  }
-
-  const [mrRows, headCommit] = await Promise.all([
-    executor
-      .select(branchMrColumns)
-      .from(mergeRequests)
-      .where(and(eq(mergeRequests.projectId, projectId), eq(mergeRequests.branchId, branchId)))
-      .orderBy(asc(mergeRequests.createdAt), asc(mergeRequests.id)),
+  const branch = await loadBranchForProject(executor, projectId, branchId);
+  const [relatedMrs, headCommit] = await Promise.all([
+    loadRelatedMrs(executor, projectId, branch),
     getLatestBranchCommit(executor, branchId),
   ]);
-
-  const collaborators = await listCollaboratorIdsByMr(
-    executor,
-    mrRows.map((row) => row.id),
-  );
-  const branchFacts = { ownerId: branch.ownerId, abandoned: branch.abandonedMark };
-  const relatedMrs = mrRows.map((row) =>
-    toMrSnapshot(row, collaborators.get(row.id) ?? [], branchFacts),
-  );
-
-  const branchSnapshot: BranchSnapshot = {
-    id: branch.id,
-    projectId: branch.projectId,
-    ownerId: branch.ownerId,
-    abandoned: branch.abandonedMark,
-    headCommitSeq: headCommit?.seq ?? 0,
-  };
-
   const decision = decideResourceAccess({
     project: project.snapshot,
     actor: actorOf(actorId),
     resource: "branch_content",
-    branch: branchSnapshot,
+    branch: {
+      id: branch.id,
+      projectId: branch.projectId,
+      ownerId: branch.ownerId,
+      abandoned: branch.abandonedMark,
+      headCommitSeq: headCommit?.seq ?? 0,
+    } satisfies BranchSnapshot,
     relatedMrs,
   });
   if (!decision.visible) {
     throw new HttpBoundaryError(decision.code);
   }
-
   const versionRows =
     headCommit === null
       ? []
@@ -149,7 +157,6 @@ export async function getBranchDetail(
           sourceType: BRANCH_COMMIT_SOURCE,
           sourceId: headCommit.id,
         });
-
   return {
     id: branch.id,
     name: branch.name,

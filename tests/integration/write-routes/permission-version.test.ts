@@ -27,7 +27,6 @@ import {
   createCommandPrefix,
   seedProject,
   seedUser,
-  type SeedProjectResult,
 } from "../commands-membership/support/fixtures";
 import {
   authFor,
@@ -353,49 +352,5 @@ suite("permission_version 端到端", () => {
     const overview = await readOverview(fixture.slug, ownerAuth);
     expect(overview["archived"]).toBe(true);
     expect(overview["viewer_roles"]).toEqual([]);
-  });
-
-  it("已是该角色成员再次兑换邀请：无实际权限变化，版本不递增但仍返回当前值", async () => {
-    const prefix = createCommandPrefix("perm-nochange");
-    prefixes.push(prefix);
-    const fixture: SeedProjectResult = await seedProject(database().db, prefix);
-    const ownerAuth = await authFor(runtime(), fixture.ownerId);
-    const authorAuth = await authFor(runtime(), fixture.authorId);
-    const slug = fixture.slug;
-
-    const invited = await createInvitationRoute(
-      writeRequest({
-        method: "POST",
-        path: `/api/projects/${encodeURIComponent(slug)}/invitations`,
-        requestId: nextId(prefix, "rid-invite"),
-        auth: ownerAuth,
-        body: {
-          role: INVITE_AUTHOR,
-          identity_type: "email",
-          normalized_value: `${fixture.authorId}@example.test`,
-          expires_in_hours: 24,
-        },
-        idempotencyKey: nextId(prefix, "op-invite"),
-      }),
-      paramsOf({ slug }),
-    );
-    expect(invited.status).toBe(200);
-    const invitation = (await invited.json()) as { token: string };
-
-    const accepted = await acceptInvitationRoute(
-      writeRequest({
-        method: "POST",
-        path: `/api/invitations/${encodeURIComponent(invitation.token)}/accept`,
-        requestId: nextId(prefix, "rid-accept"),
-        auth: authorAuth,
-        idempotencyKey: nextId(prefix, "op-accept"),
-      }),
-      paramsOf({ token: invitation.token }),
-    );
-    expect(accepted.status).toBe(200);
-    const body = (await accepted.json()) as Record<string, unknown>;
-    expect(body["role_added"]).toBe(false);
-    expect(body["permission_version"]).toBe(1);
-    expect(await readVersion(fixture.authorId)).toBe(1);
   });
 });

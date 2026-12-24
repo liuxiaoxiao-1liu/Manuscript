@@ -151,7 +151,7 @@
 | 列表信封 | `items[]`、`total`、`next_cursor`、`snapshot_token` |
 | 错误信封 | `error.code`、`error.message`、`error.requestId`、`error.status`（可选，仅 `invalid_transition` 允许携带；MR 状态机触发时为当前 MR 状态，非 MR 场景不携带，见 [02-backend.md](./02-backend.md) §11.1）、`error.current_main_revision_token`（仅 `main_advanced`）；401 与 429 不携带 `status` |
 | 会话载体 | Cookie 名 `ms_session`，`HttpOnly`、`SameSite=Lax`、`Path=/`，生产环境 `Secure`；令牌不出现在响应体、URL、日志与错误体 |
-| CSRF | 携带 `X-CSRF-Token` 请求头，令牌与会话绑定；写操作缺失或不匹配返 403 `forbidden` |
+| CSRF | 携带 `X-CSRF-Token` 请求头，令牌与会话绑定且同一会话内稳定（由服务端密钥与会话令牌确定性派生，见 [02-backend.md](./02-backend.md) §14.4）；写操作缺失或不匹配返 403 `forbidden` |
 | 邮箱规范化 | 去首尾空白并转小写后作为唯一键；对外不回显该邮箱是否已注册 |
 | 权限变更 | 字段落库于 `users.permission_version`（integer，NOT NULL，默认 `1`，单调递增）。用户在某项目的有效权限发生变化时，在同一事务内递增该用户的值：创建项目（创建者加入项目）、邀请兑换（角色并集实际新增或恢复角色行）、移出成员（被移出者）、主动退出（退出者；最后一名成员退出触发项目归档时同样递增）、所有权交接（旧主编与新主编）时递增；已是成员且受邀角色已在并集中（无实际权限变化）不递增。权限变更类响应（创建项目、邀请兑换、移出成员、所有权交接、退出）返回 `permission_version`，口径为本次操作者本人变更后的最新值；一次变更影响多人时其余受影响者同样递增，响应只返回操作者值。前端按 [03-frontend.md](./03-frontend.md) §6 观察该字段并失效本地数据 |
 | 合并成功 | 响应顶层键集 `{ status, version_no, main_revision_token, merge_snapshot }`，`status = merged`，`version_no` 等于 `merge_snapshot.version_no`；`merge_snapshot` 对外子键为 `version_no`、`main_revision_seq`、`main_revision_token`、`merged_at`、`paragraph_ids`；`main_revision_seq` 属内部标识，仅用于相容旧响应，对外权威为 `main_revision_token`，移除需另立变更；持久化列键集与端点键集见 [02-backend.md](./02-backend.md) §5、§11.1；幂等超期重放返回同形响应 |

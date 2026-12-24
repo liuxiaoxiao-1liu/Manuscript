@@ -6,13 +6,25 @@
  */
 import { createDatabase, type DatabaseHandle } from "@db/client";
 import { getConfig } from "@server/config";
-import type { Executor } from "@server/repositories";
+import type { Database, Executor } from "@server/repositories";
 
 let cachedHandle: DatabaseHandle | null = null;
 
-export function getServiceDatabase(): Executor {
+export function getServiceDatabaseHandle(): DatabaseHandle {
   cachedHandle ??= createDatabase(getConfig().DATABASE_URL, getConfig().DB_POOL_MAX);
-  return cachedHandle.db;
+  return cachedHandle;
+}
+
+export function getServiceDatabase(): Executor {
+  return getServiceDatabaseHandle().db;
+}
+
+/**
+ * 写命令专用：drizzle 的 db 句柄在运行时同时具备只读执行器与事务能力，
+ * 类型上 `Executor` 只暴露只读面，这里集中转换一次，避免各命令文件散落 `as Database`。
+ */
+export function getServiceDatabaseForWrite(): Database {
+  return getServiceDatabaseHandle().db as Database;
 }
 
 /** 07 §5 优雅退出：进程退出前显式关闭池，不依赖 GC。 */

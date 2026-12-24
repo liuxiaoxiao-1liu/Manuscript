@@ -3,18 +3,11 @@ import { expect } from "vitest";
 import type { ErrorCode } from "@contracts/enums";
 import { setAuthRuntime } from "../../../app/api/_lib/auth-runtime";
 import { createAuthConfig, createAuthContext } from "@server/auth";
-import type { Logger } from "@server/observability/logger";
 import type { Database } from "@server/repositories";
+import { silentLogger } from "../../support/silent-logger";
 
 export const PASSWORD = "correct horse battery";
 export const SESSION_COOKIE_KEY = "ms_session";
-
-export const silentLogger: Logger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 
 export interface RuntimeOptions {
   readonly secureCookies?: boolean;

@@ -20,7 +20,7 @@
 
 | 层 | 选型 | 版本基线 |
 |---|---|---|
-| 语言 | TypeScript | Node 22 LTS |
+| 语言 | TypeScript | Node 20 LTS（要求 >=20.9.0） |
 | 全栈框架 | Next.js App Router | 15.x |
 | UI | React + Tailwind CSS + Radix Primitives | React 19 / Tailwind 4 |
 | 入参校验与契约 | Zod | 4.x |
@@ -30,7 +30,7 @@
 | 后台任务 | 独立 worker 进程 + outbox | 自建 |
 | 测试 | Vitest + Testcontainers + Playwright | 最新稳定 |
 | 包管理与质量 | pnpm + ESLint 9 + Prettier + secretlint | 最新稳定 |
-| 部署 | Docker Compose | app + worker + postgres |
+| 部署 | 自建 Docker Compose；托管部署 app 单进程 | 自建为 app + worker + postgres；托管场景 app 单进程，PostgreSQL 与 worker 置于外部 |
 
 形态：**单仓双进程**。`app/` 跑 Next.js，`worker/` 跑 outbox 派发，两侧共享 `server/` 领域层与 `db/` 数据层。领域逻辑不依赖 Next.js 运行时，保证单测可以直接调，也保证将来拆服务时能整体搬走。
 
@@ -104,6 +104,7 @@
 
 | 日期 | 变更 | 原因 |
 |---|---|---|
+| 2026-12-24 | 运行基线 Node 22 LTS → Node 20（`engines >=20.9.0`），CI 运行时同步为 Node 20；部署形态补充托管场景（app 单进程，PostgreSQL 与 worker 外置） | 目标托管运行时固定为 nodejs20，且不允许托管数据库与独立 worker |
 | 2026-12-15 | 契约同步机制采纳「文档 → TS/JSON 契约生成物」：`scripts/gen-contracts.py` 从 `docs/dev/01-common.md` / `02-backend.md` 生成 `contracts/enums.ts` 与 `contracts/enums.json`，代码只引用生成物；第 0 个 PR 清单中的契约生成条目同步改为与实现一致；未引入 OpenAPI | 单一事实源仍是 01 / 02，生成物只做代码侧引用；当前 API 面由 01 §7 / §8 与 02 §11.1 的 DTO 表定义，不引入 OpenAPI 以避免双事实源 |
 | 2026-12-15 | Zod 3.x → 4.x；`pnpm.overrides` 将 postcss 固定到 8.5.35 | 修复 GHSA-mrhx-c7xc-m3w5（Zod < 4.6.6 内存耗尽）与 Next 15 内嵌 postcss 8.4.31 的安全公告；本项目 Zod 用法限于对象校验与枚举，升级无 API 破坏 |
 

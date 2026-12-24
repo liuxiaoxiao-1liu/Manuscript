@@ -20,7 +20,8 @@ import {
   MAIN_REVISION_SOURCE,
   findRevisionByToken,
   getBranchHeadCommitId,
-  listBySource,
+  listBySources,
+  type SourceKey,
 } from "@server/repositories";
 
 export interface ConflictSnapshots {
@@ -42,6 +43,8 @@ const fromRows = (rows: readonly ParagraphVersionRow[]): ContentSnapshot => ({
   entries: rows.map(toEntry),
 });
 
+const snapshotKey = (key: SourceKey): string => `${key.sourceType}\u0000${key.sourceId}`;
+
 /** 02 §2.1.2：主干内容行以内部 seq 的十进制字符串为 source_id；seq <= 0 视为空快照。 */
 export async function loadMainSnapshotBySeq(
   executor: Executor,
@@ -51,12 +54,9 @@ export async function loadMainSnapshotBySeq(
   if (!Number.isInteger(seq) || seq <= 0) {
     return emptySnapshot();
   }
-  const rows = await listBySource(executor, {
-    projectId,
-    sourceType: MAIN_REVISION_SOURCE,
-    sourceId: String(seq),
-  });
-  return fromRows(rows);
+  const key: SourceKey = { sourceType: MAIN_REVISION_SOURCE, sourceId: String(seq) };
+  const grouped = await listBySources(executor, projectId, [key]);
+  return fromRows(grouped.get(snapshotKey(key)) ?? []);
 }
 
 /**
@@ -87,12 +87,9 @@ export async function loadBranchHeadSnapshot(
   if (commitId === null) {
     return emptySnapshot();
   }
-  const rows = await listBySource(executor, {
-    projectId,
-    sourceType: BRANCH_COMMIT_SOURCE,
-    sourceId: commitId,
-  });
-  return fromRows(rows);
+  const key: SourceKey = { sourceType: BRANCH_COMMIT_SOURCE, sourceId: commitId };
+  const grouped = await listBySources(executor, projectId, [key]);
+  return fromRows(grouped.get(snapshotKey(key)) ?? []);
 }
 
 async function loadRoundBaseSeq(
@@ -113,23 +110,6 @@ async function loadRoundBaseSeq(
   return parsed >= 0 ? parsed : null;
 }
 
-/**
- * T7 冲突复算的 base：优先 MR 上已有的 approved_base_token（种子/兼容数据），
- * 否则取当前评审轮次的 base_revision_internal（02 §2.1.2 轮次行定位评审依据）。
- * 两者都缺失视为无评审基准信息，退回当前主干快照（避免把全部既有段落误判为改动）。
- */
-async function loadReviewBaseSnapshot(
-  executor: Executor,
-  projectId: string,
-  mr: MrSnapshot,
-): Promise<ContentSnapshot | null> {
-  if (mr.approvedBaseToken !== null) {
-    return loadMainSnapshotByToken(executor, projectId, mr.approvedBaseToken);
-  }
-  const seq = await loadRoundBaseSeq(executor, mr.id, mr.roundNumber);
-  return seq === null ? null : loadMainSnapshotBySeq(executor, projectId, seq);
-}
-
 function probeOf(triple: SnapshotTriple, baseToken: string, mainToken: string): ConflictProbe {
   const changed = computeChangedSets(triple);
   return {
@@ -147,15 +127,98 @@ export interface ConflictLoadInput {
   readonly mr: MrSnapshot;
 }
 
+async function resolveBaseSeq(
+  executor: Executor,
+  projectId: string,
+  mr: MrSnapshot,
+): Promise<number | null> {
+  if (mr.approvedBaseToken !== null) {
+    const revision = await findRevisionByToken(executor, mr.approvedBaseToken);
+    if (revision === null || revision.projectId !== projectId) {
+      return null;
+    }
+    return revision.seq;
+  }
+  return loadRoundBaseSeq(executor, mr.id, mr.roundNumber);
+}
+
+async function resolveApprovedBaseSeq(
+  executor: Executor,
+  projectId: string,
+  token: string | null,
+): Promise<number | null> {
+  if (token === null || token === "") {
+    return null;
+  }
+  const revision = await findRevisionByToken(executor, token);
+  if (revision === null || revision.projectId !== projectId) {
+    return null;
+  }
+  return revision.seq;
+}
+
+interface LoadedTriple {
+  readonly base: ContentSnapshot | null;
+  readonly current: ContentSnapshot;
+  readonly head: ContentSnapshot;
+}
+
+async function loadTriple(
+  executor: Executor,
+  projectId: string,
+  specs: {
+    readonly baseSeq: number | null;
+    readonly currentSeq: number;
+    readonly headCommitId: string | null;
+  },
+): Promise<LoadedTriple> {
+  const keys: SourceKey[] = [];
+  if (specs.baseSeq !== null && specs.baseSeq > 0) {
+    keys.push({ sourceType: MAIN_REVISION_SOURCE, sourceId: String(specs.baseSeq) });
+  }
+  if (specs.currentSeq > 0) {
+    keys.push({ sourceType: MAIN_REVISION_SOURCE, sourceId: String(specs.currentSeq) });
+  }
+  if (specs.headCommitId !== null) {
+    keys.push({ sourceType: BRANCH_COMMIT_SOURCE, sourceId: specs.headCommitId });
+  }
+  const grouped = await listBySources(executor, projectId, keys);
+  const snapshotOf = (key: SourceKey | null): ContentSnapshot =>
+    key === null ? emptySnapshot() : fromRows(grouped.get(snapshotKey(key)) ?? []);
+  const base =
+    specs.baseSeq !== null && specs.baseSeq > 0
+      ? snapshotOf({ sourceType: MAIN_REVISION_SOURCE, sourceId: String(specs.baseSeq) })
+      : null;
+  const current =
+    specs.currentSeq > 0
+      ? snapshotOf({ sourceType: MAIN_REVISION_SOURCE, sourceId: String(specs.currentSeq) })
+      : emptySnapshot();
+  const head =
+    specs.headCommitId !== null
+      ? snapshotOf({ sourceType: BRANCH_COMMIT_SOURCE, sourceId: specs.headCommitId })
+      : emptySnapshot();
+  return { base, current, head };
+}
+
 /** T7：base 取评审依据，current 取当前主干，head 取分支头提交。 */
 export async function loadReviewConflict(
   executor: Executor,
   input: ConflictLoadInput,
 ): Promise<ConflictSnapshots> {
-  const current = await loadMainSnapshotBySeq(executor, input.projectId, input.currentSeq);
-  const base = (await loadReviewBaseSnapshot(executor, input.projectId, input.mr)) ?? current;
-  const head = await loadBranchHeadSnapshot(executor, input.projectId, input.mr.branchId);
-  const triple: SnapshotTriple = { base, current, head };
+  const [baseSeq, headCommitId] = await Promise.all([
+    resolveBaseSeq(executor, input.projectId, input.mr),
+    getBranchHeadCommitId(executor, input.mr.branchId),
+  ]);
+  const loaded = await loadTriple(executor, input.projectId, {
+    baseSeq,
+    currentSeq: input.currentSeq,
+    headCommitId,
+  });
+  const triple: SnapshotTriple = {
+    base: loaded.base ?? loaded.current,
+    current: loaded.current,
+    head: loaded.head,
+  };
   const baseToken = input.mr.approvedBaseToken ?? input.currentToken;
   return { triple, probe: probeOf(triple, baseToken, input.currentToken) };
 }
@@ -165,10 +228,20 @@ export async function loadApprovedConflict(
   executor: Executor,
   input: ConflictLoadInput,
 ): Promise<ConflictSnapshots> {
-  const base = await loadMainSnapshotByToken(executor, input.projectId, input.mr.approvedBaseToken);
-  const current = await loadMainSnapshotBySeq(executor, input.projectId, input.currentSeq);
-  const head = await loadBranchHeadSnapshot(executor, input.projectId, input.mr.branchId);
-  const triple: SnapshotTriple = { base, current, head };
+  const [baseSeq, headCommitId] = await Promise.all([
+    resolveApprovedBaseSeq(executor, input.projectId, input.mr.approvedBaseToken),
+    getBranchHeadCommitId(executor, input.mr.branchId),
+  ]);
+  const loaded = await loadTriple(executor, input.projectId, {
+    baseSeq,
+    currentSeq: input.currentSeq,
+    headCommitId,
+  });
+  const triple: SnapshotTriple = {
+    base: loaded.base ?? emptySnapshot(),
+    current: loaded.current,
+    head: loaded.head,
+  };
   return {
     triple,
     probe: probeOf(triple, input.mr.approvedBaseToken ?? "", input.currentToken),

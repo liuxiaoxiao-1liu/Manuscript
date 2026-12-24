@@ -4,7 +4,7 @@
 // - null            → not_found（行不存在或不可见）
 // - 影响 0 行        → invalid_transition（期望状态/轮次已变）
 // - appendMainRevision 失败且 code = main_advanced → 409 main_advanced（附 currentMainRevisionToken）
-// - reconcileApprovedBase 成功且 conflict = true → 409 conflict_detected
+// - T8 冲突由领域层判定并在 merge-review 的仓储原语中落库，仓储层不重复冲突规则
 //
 // 锁序常量见 lock-order.ts，权威定义是 02 §5。
 export * from "./branch-commits";

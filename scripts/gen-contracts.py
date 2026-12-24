@@ -6,6 +6,7 @@
   python3 scripts/gen-contracts.py --check    # 只校验是否与文档一致，不一致退出 1
 """
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -20,15 +21,26 @@ TARGETS = {
 }
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="从文档生成或校验代码侧契约常量")
+    parser.add_argument("--check", action="store_true", help="只校验是否与文档一致，不写文件")
+    return parser.parse_args()
+
+
 def main() -> int:
-    data, problems = spec_source.collect()
+    args = parse_args()
+    try:
+        data, problems = spec_source.collect()
+    except (ValueError, KeyError, IndexError) as error:
+        print(f"解析文档失败：{error}")
+        return 1
     if problems:
         print("文档本身不完整，先修文档：")
         for p in problems:
             print(f"  - {p}")
         return 1
 
-    check = "--check" in sys.argv
+    check = args.check
     stale = []
 
     for name, render in TARGETS.items():

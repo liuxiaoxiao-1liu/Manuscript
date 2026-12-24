@@ -36,7 +36,7 @@ export {
   type TokenDigest,
 } from "./tokens";
 
-export { checkCsrf, createCsrfToken, type CsrfCheck } from "./csrf";
+export { checkCsrf, createCsrfToken, deriveCsrfToken, type CsrfCheck } from "./csrf";
 
 export {
   createSlidingWindowLimiter,

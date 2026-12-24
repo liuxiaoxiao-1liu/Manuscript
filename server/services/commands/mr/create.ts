@@ -4,7 +4,7 @@
  * 02 §3 T1/T2、02 §5 锁序、02 §6 通知；T1 发 `mr_created` 给主编，T2 自审无通知。
  */
 import { actorOf, createTransitionFor, evaluateTransition } from "@server/domain";
-import type { ProjectSnapshot, TransitionDecision, TransitionInput } from "@server/domain";
+import type { ProjectSnapshot, TransitionDecision } from "@server/domain";
 import { ErrorCodes } from "@server/domain";
 import { createLockTracker, createMergeRequest } from "@server/repositories";
 import type { LockTracker, MergeRequestRow, Transaction } from "@server/repositories";
@@ -101,6 +101,86 @@ async function resolveBranchId(
   return branch === null ? null : branchId;
 }
 
+async function evaluateCreateTransition(
+  transaction: Transaction,
+  projectId: string,
+  actorId: string | null,
+  project: NonNullable<Awaited<ReturnType<typeof lockProjectSnapshot>>>,
+  now: Date,
+): Promise<ReturnType<typeof evaluateTransition>> {
+  const openMrs = await loadOpenMrSnapshots(transaction, projectId);
+  return evaluateTransition(createTransitionFor(project), {
+    project,
+    mr: null,
+    actor: actorOf(actorId),
+    now: now.toISOString(),
+    main: mainOf(project),
+    openMrs,
+    params: {},
+  });
+}
+
+async function executeCreateMr(
+  transaction: Transaction,
+  context: {
+    readonly projectId: string;
+    readonly actorId: string | null;
+    readonly input: CreateMrInput;
+    readonly now: Date;
+    readonly newId: (prefix: string) => string;
+    readonly publisher: ReturnType<typeof resolvePublisher>;
+  },
+): Promise<MrCommandResult> {
+  const { projectId, actorId, input, now, newId, publisher } = context;
+  const tracker = createLockTracker();
+  const project = await lockProjectSnapshot(transaction, projectId, tracker);
+  if (project === null) {
+    return fail(ErrorCodes.NotFound);
+  }
+  const decision = await evaluateCreateTransition(transaction, projectId, actorId, project, now);
+  if (!decision.allowed || decision.next === null) {
+    return fail(decision.code ?? ErrorCodes.InvalidTransition);
+  }
+  const branchId = await resolveBranchId(transaction, projectId, input);
+  if (branchId === null) {
+    return fail(ErrorCodes.NotFound);
+  }
+  if (actorId === null) {
+    return fail(ErrorCodes.Forbidden);
+  }
+  const created = await persistCreatedMr({
+    transaction,
+    tracker,
+    project,
+    decision,
+    actorId,
+    branchId,
+    now,
+    newId,
+    publisher,
+    opId: input.opId,
+    projectId,
+  });
+  return createMrSuccess(projectId, created);
+}
+
+function createMrSuccess(
+  projectId: string,
+  created: Awaited<ReturnType<typeof persistCreatedMr>>,
+): MrCommandResult {
+  return success({
+    projectId,
+    mrId: created.mrId,
+    status: created.row.status,
+    roundNumber: created.row.roundNumber,
+    assigneeId: created.row.assigneeId,
+    approvedBaseToken: created.row.approvedBaseToken,
+    wasSelfReview: created.row.wasSelfReview,
+    closeReason: created.row.closeReason,
+    collaboratorIds: [],
+  });
+}
+
 // 创建入口对外仍是 (actorId, projectId, mrId, input)；新 MR 尚未存在，mrId 传 null 并忽略。
 export async function createMr(
   actorId: string | null,
@@ -110,61 +190,14 @@ export async function createMr(
   deps: MrCommandDeps = {},
 ): Promise<MrCommandResult> {
   const db = resolveDb(deps);
-  const now = resolveNow(deps);
-  const newId = resolveNewId(deps);
-  const publisher = resolvePublisher(deps);
-
-  return withTransaction(db, async (transaction) => {
-    const tracker = createLockTracker();
-    const project = await lockProjectSnapshot(transaction, projectId, tracker);
-    if (project === null) {
-      return fail(ErrorCodes.NotFound);
-    }
-    const openMrs = await loadOpenMrSnapshots(transaction, projectId);
-    const transitionInput: TransitionInput = {
-      project,
-      mr: null,
-      actor: actorOf(actorId),
-      now: now.toISOString(),
-      main: mainOf(project),
-      openMrs,
-      params: {},
-    };
-    const decision = evaluateTransition(createTransitionFor(project), transitionInput);
-    if (!decision.allowed || decision.next === null) {
-      return fail(decision.code ?? ErrorCodes.InvalidTransition);
-    }
-    const branchId = await resolveBranchId(transaction, projectId, input);
-    if (branchId === null) {
-      return fail(ErrorCodes.NotFound);
-    }
-    if (actorId === null) {
-      return fail(ErrorCodes.Forbidden);
-    }
-
-    const created = await persistCreatedMr({
-      transaction,
-      tracker,
-      project,
-      decision,
+  return withTransaction(db, (transaction) =>
+    executeCreateMr(transaction, {
+      projectId,
       actorId,
-      branchId,
-      now,
-      newId,
-      publisher,
-      opId: input.opId,
-      projectId,
-    });
-    return success({
-      projectId,
-      mrId: created.mrId,
-      status: created.row.status,
-      roundNumber: created.row.roundNumber,
-      assigneeId: created.row.assigneeId,
-      approvedBaseToken: created.row.approvedBaseToken,
-      wasSelfReview: created.row.wasSelfReview,
-      closeReason: created.row.closeReason,
-      collaboratorIds: [],
-    });
-  });
+      input,
+      now: resolveNow(deps),
+      newId: resolveNewId(deps),
+      publisher: resolvePublisher(deps),
+    }),
+  );
 }

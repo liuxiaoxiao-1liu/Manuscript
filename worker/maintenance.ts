@@ -1,9 +1,16 @@
 import type { Database } from "../server/repositories/index";
-import { purgeMergeIdempotencyBefore } from "../server/repositories/index";
+import {
+  purgeDeadOutboxBefore,
+  purgeDeliveredOutboxBefore,
+  purgeMergeIdempotencyBefore,
+} from "../server/repositories/index";
 import type { Logger } from "../server/observability/logger";
 
 // 02 §2：merge_idempotency 只保留 24 小时，超期由后台清理。
 export const MERGE_IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60 * 1000;
+// 02 §2 / §6：已投递 outbox 行保留 24 小时供命令幂等重放，dead-letter 行保留 7 天供人工排查。
+export const OUTBOX_DELIVERED_RETENTION_MS = 24 * 60 * 60 * 1000;
+export const OUTBOX_DEAD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 // 清理频率与 outbox 轮询解耦：轮询是秒级，清理按小时级固定间隔即可。
 export const DEFAULT_MAINTENANCE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -45,4 +52,35 @@ export async function purgeExpiredMergeIdempotency(
     purgeBefore: purgeBefore.toISOString(),
   });
   return deleted;
+}
+
+export interface OutboxPurgeResult {
+  readonly deliveredDeleted: number;
+  readonly deadDeleted: number;
+}
+
+export function computeOutboxCutoffs(
+  now: Date,
+  deliveredRetentionMs: number = OUTBOX_DELIVERED_RETENTION_MS,
+  deadRetentionMs: number = OUTBOX_DEAD_RETENTION_MS,
+): { readonly deliveredBefore: Date; readonly deadBefore: Date } {
+  return {
+    deliveredBefore: new Date(now.getTime() - deliveredRetentionMs),
+    deadBefore: new Date(now.getTime() - deadRetentionMs),
+  };
+}
+
+export async function purgeExpiredOutbox(
+  deps: MaintenanceDeps,
+  cutoffs: { readonly deliveredBefore: Date; readonly deadBefore: Date },
+): Promise<OutboxPurgeResult> {
+  const deliveredDeleted = await purgeDeliveredOutboxBefore(deps.db, cutoffs.deliveredBefore);
+  const deadDeleted = await purgeDeadOutboxBefore(deps.db, cutoffs.deadBefore);
+  deps.logger.info("outbox 过期记录清理完成", {
+    deliveredDeleted,
+    deadDeleted,
+    deliveredBefore: cutoffs.deliveredBefore.toISOString(),
+    deadBefore: cutoffs.deadBefore.toISOString(),
+  });
+  return { deliveredDeleted, deadDeleted };
 }

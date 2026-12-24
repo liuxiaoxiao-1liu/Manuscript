@@ -136,7 +136,7 @@ The emotional tone stays editorial and unhurried—serif headings, calm hierarch
 
 ## Colors
 
-- **Wallpaper & Scrim:** The page background is the wallpaper asset (`/wallpaper.jpg`, desktop 16:9, centered `38%`, `cover`) covered by a dark scrim from `rgba(8, 14, 11, 0.44)` to `rgba(8, 14, 11, 0.32)` (`surface` is the opaque fallback `#141D18`). Glass panels are dark translucency (`surface-container-lowest`, `rgba(9, 16, 12, 0.42)`) with backdrop blur, so the photograph keeps showing through.
+- **Wallpaper & Scrim:** The page background is the wallpaper asset (`/wallpaper.webp`, desktop 16:9, centered `38%`, `cover`) covered by a dark scrim from `rgba(8, 14, 11, 0.44)` to `rgba(8, 14, 11, 0.32)` (`surface` is the opaque fallback `#141D18`). Glass panels are dark translucency (`surface-container-lowest`, `rgba(9, 16, 12, 0.42)`) with backdrop blur, so the photograph keeps showing through.
 - **Ink:** Primary text is ivory `#F5F1E3` (`on-surface`); secondary text is ivory at 80% (`on-surface-variant`, `rgba(240, 236, 220, 0.80)`); hairlines are ivory at 24% (`outline-variant`) and stronger borders at 42% (`outline`).
 - **Primary (`#F1ECDC`, token `primary`):** Primary actions are solid ivory with dark ink label `#1E1C18` (`on-primary`), echoing the brightest paper in the dark room. Hover uses `primary-container` (`#FBF8EC`). Links also use ivory with an underline.
 - **Secondary / Accent (`#E08A6A`, token `secondary`):** Warm clay for conflict, destructive, and emphasis text; the stronger step is `tertiary` (`#C25C3F`), deep clay container is `tertiary-container` (`#963C2A`). Chip-red and destructive alerts use the translucent `secondary-fixed` pair (`rgba(126, 46, 30, 0.42)` on `#F6CFC0`).
@@ -203,7 +203,7 @@ A **Soft (`1`)** shape language (`0.25rem` / 4px base radius, `0.5rem` / 8px for
 
 - 代码中无硬编码 hex / rgba / px 魔法色值（`app/` 与 `tests/` 扫描结果 0 处），所有颜色走语义令牌类，无需改类名即可换肤。
 - 生成物：`contracts/tokens.css`、`contracts/tokens.ts` 由 `scripts/gen-tokens.py` 重新生成。
-- 全局：`app/globals.css` 增加壁纸背景与 scrim；壁纸资产入库于 `public/wallpaper.jpg`。
+- 全局：`app/globals.css` 增加壁纸背景与 scrim；壁纸资产入库于 `public/wallpaper.webp`（WebP 压缩，移动端背景改 `scroll` 避免重绘，`prefers-reduced-motion` 关闭装饰动画）。字体资产：Inter / JetBrains Mono 的 latin 子集自托管于 `app/fonts/`（`next/font/local` 加载），中文标题/正文按字体栈回退到系统 `"Noto Serif CJK SC"` / `"Source Han Serif SC"` / `"Songti SC"`。
 - 组件：`Card`、`Button`、`AppNav`、`Chip`、`StatusChip` 及各处输入框类按本版 §Components 调整玻璃底、边框与 `backdrop-blur`。
 
 ## 令牌与组件治理

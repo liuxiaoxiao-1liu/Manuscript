@@ -15,11 +15,11 @@ import {
   insertProject,
 } from "@server/repositories";
 
-import { getServiceDatabase } from "../../deps";
+import { getServiceDatabaseForWrite } from "../../deps";
 import type { CreateProjectInput, CreateProjectResult, ProjectCommandDeps } from "./types";
 
 function resolveDb(deps: ProjectCommandDeps): Database {
-  return deps.db ?? (getServiceDatabase() as Database);
+  return deps.db ?? getServiceDatabaseForWrite();
 }
 
 export async function createProject(

@@ -11,7 +11,7 @@ import { ErrorCodes } from "@server/domain";
 import type { Database, Transaction } from "@server/repositories";
 import { publishNotificationBatch } from "@server/repositories";
 
-import { getServiceDatabase } from "../../deps";
+import { getServiceDatabaseForWrite } from "../../deps";
 import type {
   MrCommandDeps,
   MrCommandFailure,
@@ -51,7 +51,7 @@ export function success(state: Omit<MrCommandSuccess, "ok">): MrCommandSuccess {
  * 这里从同一个共享池取 Database，避免命令层再建第二个连接池（07 §5）。
  */
 export function resolveDb(deps: MrCommandDeps): Database {
-  return deps.db ?? (getServiceDatabase() as Database);
+  return deps.db ?? getServiceDatabaseForWrite();
 }
 
 export function resolveNow(deps: MrCommandDeps): Date {

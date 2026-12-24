@@ -84,35 +84,31 @@ export async function getPublicProject(
   deps: ReadServiceDeps = {},
 ): Promise<PublicProjectPage> {
   const executor = resolveExecutor(deps);
+  // 项目与当前主干版本行一次 LEFT JOIN 取回，减少一次串行查询。
   const rows = await executor
-    .select(publicProjectColumns)
+    .select({ ...publicProjectColumns, versionNo: mainRevisions.versionNo })
     .from(projects)
+    .leftJoin(
+      mainRevisions,
+      and(
+        eq(mainRevisions.projectId, projects.id),
+        eq(mainRevisions.seq, projects.mainRevisionSeq),
+      ),
+    )
     .where(eq(projects.slug, slug))
     .limit(1);
-  const project = rows[0];
-  if (project === undefined) {
+  const joined = rows[0];
+  if (joined === undefined) {
     throw notVisible();
   }
-
-  const [revisionRows, versionRows] = await Promise.all([
-    executor
-      .select({ versionNo: mainRevisions.versionNo })
-      .from(mainRevisions)
-      .where(
-        and(
-          eq(mainRevisions.projectId, project.id),
-          eq(mainRevisions.seq, project.mainRevisionSeq),
-        ),
-      )
-      .limit(1),
-    listBySource(executor, {
-      projectId: project.id,
-      sourceType: MAIN_REVISION_SOURCE,
-      sourceId: String(project.mainRevisionSeq),
-    }),
-  ]);
+  const { versionNo: joinedVersionNo, ...project } = joined;
+  const versionRows = await listBySource(executor, {
+    projectId: project.id,
+    sourceType: MAIN_REVISION_SOURCE,
+    sourceId: String(project.mainRevisionSeq),
+  });
 
   // 02 §9：版本号由主干版本行承载；无版本行时退化为项目指针值，不把内部 seq 暴露为额外字段。
-  const versionNo = revisionRows[0]?.versionNo ?? project.mainRevisionSeq;
+  const versionNo = joinedVersionNo ?? project.mainRevisionSeq;
   return toPublicProjectPage(project, versionNo, versionRows);
 }

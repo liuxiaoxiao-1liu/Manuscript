@@ -17,6 +17,7 @@ export const MAX_PAGE_SIZE = 100;
 
 const GENERIC_ERROR_MESSAGE = "请求失败，请稍后重试";
 const NETWORK_ERROR_MESSAGE = "网络异常，请稍后重试";
+const REQUEST_TIMEOUT_MS = 15_000;
 
 const [NOT_FOUND_CODE, FORBIDDEN_CODE] = ERROR_CODE;
 const ERROR_CODE_SET: ReadonlySet<string> = new Set<string>(ERROR_CODE);
@@ -190,8 +191,19 @@ async function send(
   csrfTokenStore: CsrfTokenStore | undefined,
 ): Promise<Response> {
   const requestInit = buildRequestInit(init, requestId, csrfTokenStore);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const externalSignal = init?.signal;
+  const onExternalAbort = (): void => controller.abort();
+  if (externalSignal != null) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
   try {
-    return await fetch(path, requestInit);
+    return await fetch(path, { ...requestInit, signal: controller.signal });
   } catch (cause) {
     throw new ApiError({
       code: fallbackCodeFor(0),
@@ -200,6 +212,9 @@ async function send(
       requestId,
       cause,
     });
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 }
 

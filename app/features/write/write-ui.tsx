@@ -3,7 +3,7 @@
 // 写操作共享的小型展示件：错误提示、二次确认条、只读提示。
 // 样式只用 06-design-system 生成的语义令牌类，不写 hex/px 魔法值（07 §11）。
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { Button } from "../../shared/ui/button";
 import { ErrorNotice } from "../../shared/ui/error-notice";
@@ -31,11 +31,32 @@ export function ConfirmBar({
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }) {
+  const confirmRef = useRef<HTMLDivElement | null>(null);
+
+  // 可访问性：出现时把焦点移入确认区，Esc 视为取消；卸载后焦点回到先前元素。
+  useEffect(() => {
+    const previous = document.activeElement;
+    confirmRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus();
+      }
+    };
+  }, []);
+
   return (
     <div
+      ref={confirmRef}
       role="alertdialog"
+      aria-modal="true"
       aria-label="二次确认"
       className="flex flex-col gap-sm rounded border border-secondary bg-secondary-fixed p-md text-body-sm text-on-secondary-fixed"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
     >
       <p>{message}</p>
       <div className="flex flex-wrap gap-sm">
@@ -72,7 +93,7 @@ export function FormFieldError({
     return null;
   }
   return (
-    <p id={id} className="text-body-sm text-secondary">
+    <p id={id} role="alert" className="text-body-sm text-secondary">
       {message}
     </p>
   );

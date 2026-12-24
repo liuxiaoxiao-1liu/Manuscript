@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { ERROR } from "../../features/contracts/values";
 import { PageShell } from "../../features/ui/blocks";
 import { errorPolicy } from "../../shared/errors/policy";
-import { Button, Card } from "../../shared/ui";
+import { Card } from "../../shared/ui";
+import { AcceptInvitationButton } from "./accept-button";
 import { acceptInvitation } from "./actions";
 import { InvitationGate } from "./invitation-gate";
 
@@ -47,11 +48,9 @@ export default async function InvitationPage({
           <p className="text-title-md text-secondary">链接无效</p>
         ) : (
           <InvitationGate token={token}>
-            <form action={acceptInvitation.bind(null, token)} className="space-y-3">
+            <form action={acceptInvitation.bind(null, token)} className="space-y-sm">
               <p className="text-body-md text-on-surface">邀请令牌一次性有效，兑换后立即失效。</p>
-              <Button type="submit" variant="primary" size="sm">
-                接受邀请
-              </Button>
+              <AcceptInvitationButton />
             </form>
           </InvitationGate>
         )}

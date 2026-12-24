@@ -96,7 +96,11 @@ suite("被移除者重新加入", () => {
         permanent: true,
       });
 
-    const removalNow = new Date(Date.now() - 60_000);
+    // 固定时钟：避免真实时间抖动与同一毫秒排序依赖（07 §10）。
+    const baseNow = new Date("2026-12-15T00:00:00.000Z");
+    const removalNow = new Date(baseNow.getTime() - 60_000);
+    const acceptNow = new Date(baseNow.getTime() + 60_000);
+    const readNow = new Date(baseNow.getTime() + 120_000);
     await removeMember(
       fixture.ownerId,
       {
@@ -121,7 +125,7 @@ suite("被移除者重新加入", () => {
     const afterRemoval = await listNotifications(
       fixture.authorId,
       {},
-      { executor: database().db, now: new Date() },
+      { executor: database().db, now: readNow },
     );
     expect(afterRemoval.total).toBe(1);
     expect(afterRemoval.unread_count).toBe(1);
@@ -144,7 +148,7 @@ suite("被移除者重新加入", () => {
     const accepted = await acceptInvitation(
       fixture.authorId,
       { token: created.token ?? "", opId: `${fixture.prefix}-op-accept` },
-      { db: database().db, now: new Date(Date.now() + 60_000) },
+      { db: database().db, now: acceptNow },
     );
     expect(accepted.roleAdded).toBe(true);
 
@@ -178,14 +182,14 @@ suite("被移除者重新加入", () => {
     }
     const visible = filterVisibleNotifications(records, timeline);
     // 已兑换的 invitation_sent 由事件级失效（invitation_settled）隐藏，见下方读取侧断言。
-    expect(visible.map((item) => item.eventType)).toEqual([
-      EVENT_MEMBER_REMOVED,
-      EVENT_INVITATION_SENT,
-    ]);
+    // 两条通知可能落在同一毫秒，断言集合而不依赖同刻排序（07 §10 确定性）。
+    expect(visible.map((item) => item.eventType).sort()).toEqual(
+      [EVENT_MEMBER_REMOVED, EVENT_INVITATION_SENT].sort(),
+    );
     const afterRejoin = await listNotifications(
       fixture.authorId,
       {},
-      { executor: database().db, now: new Date() },
+      { executor: database().db, now: readNow },
     );
     expect(afterRejoin.total).toBe(1);
     expect(afterRejoin.items.map((item) => item.event_type)).toEqual([EVENT_MEMBER_REMOVED]);

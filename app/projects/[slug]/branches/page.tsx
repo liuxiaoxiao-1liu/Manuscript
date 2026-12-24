@@ -1,16 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
 
 import { ROLE } from "../../../features/contracts/values";
-import { shouldNotFound, shouldRedirectToLogin } from "../../../features/http/classify";
 import { readResource } from "../../../features/http/read";
 import { nextPageHref, readQueryValue } from "../../../features/lists/page-link";
-import { Chip, FailureBlock, PageShell } from "../../../features/ui/blocks";
+import { Chip, PageShell } from "../../../features/ui/blocks";
 import { buildListQuery } from "../../../shared/api/client";
 import type { BranchListResult, ProjectOverview } from "../../../shared/api/types";
 import { Card } from "../../../shared/ui/card";
-import { buildLoginHref, buildQueryString } from "../../_lib/page-auth";
+import { buildQueryString } from "../../_lib/page-auth";
+import { renderPageFailure } from "../../_lib/page-failure";
 import { BranchList } from "./branch-list";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +31,47 @@ const readPaging = async (searchParams: Promise<SearchParams>) => {
   };
 };
 
+function BranchesHeader({
+  slug,
+  project,
+  total,
+  canCreateBranch,
+}: {
+  readonly slug: string;
+  readonly project: ProjectOverview;
+  readonly total: number;
+  readonly canCreateBranch: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-sm">
+      <p className="text-body-sm text-on-surface-variant">共 {total} 个分支</p>
+      {project.archived ? <Chip tone="secondary">该项目已归档，仅可查看</Chip> : null}
+      <span className="ml-auto">
+        {canCreateBranch ? (
+          <Link
+            href={`/projects/${encodeURIComponent(slug)}`}
+            className="text-body-md text-primary underline-offset-4 hover:underline"
+          >
+            创建分支
+          </Link>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
+async function loadBranchesData(slug: string, cursor: string | null, snapshotToken: string | null) {
+  return Promise.all([
+    readResource<BranchListResult>(
+      buildListQuery(`/api/projects/${encodeURIComponent(slug)}/branches`, {
+        cursor,
+        snapshotToken,
+      }),
+    ),
+    readResource<ProjectOverview>(`/api/projects/${encodeURIComponent(slug)}`),
+  ]);
+}
+
 export default async function BranchesPage({
   params,
   searchParams,
@@ -43,60 +83,25 @@ export default async function BranchesPage({
   const { cursor, snapshotToken } = await readPaging(searchParams);
   const basePath = `/projects/${encodeURIComponent(slug)}/branches`;
   const query = buildQueryString({ cursor, snapshot_token: snapshotToken });
-  const [listResult, overviewResult] = await Promise.all([
-    readResource<BranchListResult>(
-      buildListQuery(`/api/projects/${encodeURIComponent(slug)}/branches`, {
-        cursor,
-        snapshotToken,
-      }),
-    ),
-    readResource<ProjectOverview>(`/api/projects/${encodeURIComponent(slug)}`),
-  ]);
-
+  const [listResult, overviewResult] = await loadBranchesData(slug, cursor, snapshotToken);
   if (listResult.kind === "failure") {
-    if (shouldRedirectToLogin(listResult.error.code)) {
-      redirect(buildLoginHref(basePath, query));
-    }
-    if (shouldNotFound(listResult.error.code)) notFound();
-    return (
-      <PageShell title="分支">
-        <FailureBlock error={listResult.error} />
-      </PageShell>
-    );
+    return renderPageFailure({ title: "分支", path: basePath, query, error: listResult.error });
   }
   if (overviewResult.kind === "failure") {
-    if (shouldRedirectToLogin(overviewResult.error.code)) {
-      redirect(buildLoginHref(basePath, query));
-    }
-    if (shouldNotFound(overviewResult.error.code)) notFound();
-    return (
-      <PageShell title="分支">
-        <FailureBlock error={overviewResult.error} />
-      </PageShell>
-    );
+    return renderPageFailure({ title: "分支", path: basePath, query, error: overviewResult.error });
   }
-
   const project = overviewResult.data;
   const canCreateBranch =
     project.viewer_roles.includes(ROLE.OWNER) || project.viewer_roles.includes(ROLE.AUTHOR);
   const nextHref = nextPageHref(basePath, listResult.data);
-
   return (
     <PageShell title="分支" description="创建者可查看的分支">
-      <div className="flex flex-wrap items-center gap-sm">
-        <p className="text-body-sm text-on-surface-variant">共 {listResult.data.total} 个分支</p>
-        {project.archived ? <Chip tone="secondary">该项目已归档，仅可查看</Chip> : null}
-        <span className="ml-auto">
-          {canCreateBranch ? (
-            <Link
-              href={`/projects/${encodeURIComponent(slug)}`}
-              className="text-body-md text-primary underline-offset-4 hover:underline"
-            >
-              创建分支
-            </Link>
-          ) : null}
-        </span>
-      </div>
+      <BranchesHeader
+        slug={slug}
+        project={project}
+        total={listResult.data.total}
+        canCreateBranch={canCreateBranch}
+      />
       <Card>
         <BranchList slug={slug} items={listResult.data.items} />
       </Card>

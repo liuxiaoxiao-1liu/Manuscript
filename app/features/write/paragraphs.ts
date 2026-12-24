@@ -7,7 +7,20 @@ import type { CommitParagraph } from "./requests";
 export interface ParagraphDraft {
   readonly paragraph_id: string | null;
   readonly content: string;
+  /** 编辑器本地稳定 key：删除中间段落后不随索引漂移，避免 DOM/焦点错位。 */
+  readonly key: string;
 }
+
+const existingKey = (paragraphId: string): string => `existing:${paragraphId}`;
+
+const nextNewKey = (drafts: readonly ParagraphDraft[]): string => {
+  const used = new Set(drafts.map((draft) => draft.key));
+  let index = 0;
+  while (used.has(`new:${String(index)}`)) {
+    index += 1;
+  }
+  return `new:${String(index)}`;
+};
 
 /** 依据分支详情 paragraphs[] 初始化编辑器段落列表（只取 paragraph_id 与 content）。 */
 export const createParagraphDrafts = (
@@ -16,12 +29,13 @@ export const createParagraphDrafts = (
   paragraphs.map((paragraph) => ({
     paragraph_id: paragraph.paragraph_id,
     content: paragraph.content,
+    key: existingKey(paragraph.paragraph_id),
   }));
 
 /** 在末尾新增一个空段落，paragraph_id 为 null 表示新段落。 */
 export const addParagraphDraft = (drafts: readonly ParagraphDraft[]): ParagraphDraft[] => [
   ...drafts,
-  { paragraph_id: null, content: "" },
+  { paragraph_id: null, content: "", key: nextNewKey(drafts) },
 ];
 
 /** 按索引编辑段落正文；索引越界时原样返回。 */

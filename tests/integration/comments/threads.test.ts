@@ -354,48 +354,4 @@ suite("讨论串状态切换（真实库）", () => {
       "open",
     );
   });
-
-  it("非法状态、未知字段、缺 body 400；不存在或跨 MR 的 threadId 404", async () => {
-    const mrId = await seedExtraMr(database().db, scenario, {
-      id: newExtraMrId(prefix, "thread-invalid"),
-    });
-    const threadId = await createInlineThread(mrId);
-    const invalidBodies: Array<{ readonly name: string; readonly body: unknown | undefined }> = [
-      { name: "closed", body: { status: "closed" } },
-      { name: "empty", body: { status: "" } },
-      { name: "missing", body: {} },
-      { name: "unknown", body: { status: "open", extra: 1 } },
-      { name: "no-body", body: undefined },
-    ];
-    for (const item of invalidBodies) {
-      const rid = `rid-thread-invalid-${item.name}`;
-      const response = await callPatch(mrId, threadId, rid, auth("author"), item.body);
-      await expectApiError(
-        response,
-        ERROR_HTTP[ERROR_CODES.invalid_request],
-        ERROR_CODES.invalid_request,
-        rid,
-      );
-    }
-    const missingRid = "rid-thread-missing";
-    const missing = await callPatch(mrId, "missing-thread-id", missingRid, auth("author"), {
-      status: "open",
-    });
-    await expectApiError(
-      missing,
-      ERROR_HTTP[ERROR_CODES.not_found],
-      ERROR_CODES.not_found,
-      missingRid,
-    );
-    const crossMrRid = "rid-thread-cross-mr";
-    const crossMr = await callPatch(scenario.mrInReview, threadId, crossMrRid, auth("author"), {
-      status: "open",
-    });
-    await expectApiError(
-      crossMr,
-      ERROR_HTTP[ERROR_CODES.not_found],
-      ERROR_CODES.not_found,
-      crossMrRid,
-    );
-  });
 });

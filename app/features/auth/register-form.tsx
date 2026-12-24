@@ -29,6 +29,44 @@ interface RegisterFormState {
   submit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
 }
 
+interface RegisterSubmitDeps {
+  readonly email: string;
+  readonly password: string;
+  readonly displayName: string;
+  readonly nextPath: string;
+  readonly router: ReturnType<typeof useRouter>;
+  readonly cooldown: ReturnType<typeof useCooldown>;
+  readonly onErrors: (errors: FieldErrors) => void;
+  readonly onFormError: (error: FormErrorView | null) => void;
+  readonly onSubmitting: (submitting: boolean) => void;
+}
+
+async function submitRegister(deps: RegisterSubmitDeps): Promise<void> {
+  const fieldErrors = validateRegister({
+    email: deps.email,
+    password: deps.password,
+    display_name: deps.displayName,
+  });
+  deps.onErrors(fieldErrors);
+  deps.onFormError(null);
+  if (hasFieldErrors(fieldErrors)) return;
+  deps.onSubmitting(true);
+  try {
+    await registerAccount({
+      email: deps.email.trim(),
+      password: deps.password,
+      display_name: deps.displayName.trim(),
+    });
+    deps.router.replace(deps.nextPath);
+  } catch (cause) {
+    if (!(cause instanceof ApiError)) throw cause;
+    deps.onFormError(registerErrorView(cause));
+    if (isRateLimited(cause)) deps.cooldown.start();
+  } finally {
+    deps.onSubmitting(false);
+  }
+}
+
 function useRegisterForm(): RegisterFormState {
   const router = useRouter();
   const nextPath = resolveNextPath(useSearchParams()?.get("next"));
@@ -39,32 +77,21 @@ function useRegisterForm(): RegisterFormState {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<FormErrorView | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting || cooldown.active) return;
-    const fieldErrors = validateRegister({ email, password, display_name: displayName });
-    setErrors(fieldErrors);
-    setFormError(null);
-    if (hasFieldErrors(fieldErrors)) return;
-
-    setSubmitting(true);
-    try {
-      await registerAccount({
-        email: email.trim(),
-        password,
-        display_name: displayName.trim(),
-      });
-      router.replace(nextPath);
-    } catch (cause) {
-      if (!(cause instanceof ApiError)) throw cause;
-      setFormError(registerErrorView(cause));
-      if (isRateLimited(cause)) cooldown.start();
-    } finally {
-      setSubmitting(false);
-    }
+    await submitRegister({
+      email,
+      password,
+      displayName,
+      nextPath,
+      router,
+      cooldown,
+      onErrors: setErrors,
+      onFormError: setFormError,
+      onSubmitting: setSubmitting,
+    });
   };
-
   return {
     email,
     password,
@@ -87,51 +114,62 @@ const submitLabel = (submitting: boolean, remaining: number): string => {
   return "注册";
 };
 
+function RegisterFields({ form }: { readonly form: RegisterFormState }) {
+  return (
+    <>
+      <TextField
+        id="register-email"
+        label="邮箱"
+        type="email"
+        autoComplete="email"
+        value={form.email}
+        error={form.errors.email}
+        disabled={form.submitting}
+        onChange={(event) => form.setEmail(event.target.value)}
+      />
+      <TextField
+        id="register-password"
+        label="密码"
+        type="password"
+        autoComplete="new-password"
+        hint="12 位以上"
+        value={form.password}
+        error={form.errors.password}
+        disabled={form.submitting}
+        onChange={(event) => form.setPassword(event.target.value)}
+      />
+      <TextField
+        id="register-display-name"
+        label="显示名称"
+        type="text"
+        autoComplete="nickname"
+        value={form.displayName}
+        error={form.errors.display_name}
+        disabled={form.submitting}
+        onChange={(event) => form.setDisplayName(event.target.value)}
+      />
+      {form.formError === null ? null : (
+        <ErrorNotice
+          code={form.formError.code}
+          requestId={form.formError.requestId}
+          message={form.formError.message}
+        />
+      )}
+    </>
+  );
+}
+
 export function RegisterForm() {
   const form = useRegisterForm();
   const disabled = form.submitting || form.remaining > 0;
-
   return (
     <AuthPage title="注册" description="注册后即可创建项目与提交合并请求">
-      <form className="flex flex-col gap-md" onSubmit={form.submit} noValidate>
-        <TextField
-          id="register-email"
-          label="邮箱"
-          type="email"
-          autoComplete="email"
-          value={form.email}
-          error={form.errors.email}
-          disabled={form.submitting}
-          onChange={(event) => form.setEmail(event.target.value)}
-        />
-        <TextField
-          id="register-password"
-          label="密码"
-          type="password"
-          autoComplete="new-password"
-          hint="12 位以上"
-          value={form.password}
-          error={form.errors.password}
-          disabled={form.submitting}
-          onChange={(event) => form.setPassword(event.target.value)}
-        />
-        <TextField
-          id="register-display-name"
-          label="显示名称"
-          type="text"
-          autoComplete="nickname"
-          value={form.displayName}
-          error={form.errors.display_name}
-          disabled={form.submitting}
-          onChange={(event) => form.setDisplayName(event.target.value)}
-        />
-        {form.formError === null ? null : (
-          <ErrorNotice
-            code={form.formError.code}
-            requestId={form.formError.requestId}
-            message={form.formError.message}
-          />
-        )}
+      <form
+        className="flex flex-col gap-md"
+        onSubmit={(event) => void form.submit(event)}
+        noValidate
+      >
+        <RegisterFields form={form} />
         <Button type="submit" variant="primary" disabled={disabled}>
           {submitLabel(form.submitting, form.remaining)}
         </Button>

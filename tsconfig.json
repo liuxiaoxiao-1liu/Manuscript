@@ -20,6 +20,7 @@
     },
     "allowJs": true,
     "incremental": true,
+    "tsBuildInfoFile": "node_modules/.cache/tsconfig.tsbuildinfo",
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -30,6 +31,18 @@
       }
     ]
   },
-  "include": ["app", "contracts", "db", "server", "tests", "worker", ".next/types/**/*.ts"],
+  "include": [
+    "app",
+    "contracts",
+    "db",
+    "server",
+    "tests",
+    "worker",
+    "next.config.ts",
+    "playwright.config.ts",
+    "vitest.config.ts",
+    "drizzle.config.ts",
+    ".next/types/**/*.ts"
+  ],
   "exclude": ["node_modules"]
 }

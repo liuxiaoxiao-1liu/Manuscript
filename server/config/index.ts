@@ -25,6 +25,10 @@ const envSchema = z.object({
   WORKER_POLL_INTERVAL_MS: integerFromEnv(1000, 100, 3_600_000),
   OUTBOX_BATCH_SIZE: integerFromEnv(20, 1, 200),
   OUTBOX_MAX_ATTEMPTS: integerFromEnv(5, 1, 50),
+  // 02 §14.5：只信任代理链最右侧写入的来源地址；0 表示忽略 X-Forwarded-For。
+  TRUSTED_PROXY_HOPS: integerFromEnv(1, 0, 10),
+  // 02 §14.5：进程内限流桶键数上限。
+  RATE_LIMIT_MAX_KEYS: integerFromEnv(10_000, 100, 1_000_000),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
 

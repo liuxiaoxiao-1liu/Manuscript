@@ -37,7 +37,12 @@ export function createAuthContext(options: CreateAuthContextOptions): AuthContex
     clock,
     hasher: options.hasher ?? createArgon2Hasher(config.password),
     limiter:
-      options.limiter ?? createSlidingWindowLimiter({ windowMs: config.rateLimit.windowMs, clock }),
+      options.limiter ??
+      createSlidingWindowLimiter({
+        windowMs: config.rateLimit.windowMs,
+        clock,
+        maxKeys: config.rateLimit.maxKeys,
+      }),
     // 认证日志的最低级别由调用方（进程入口）注入；这里只保证结构统一。
     logger: options.logger ?? createLogger("auth", "info"),
   };

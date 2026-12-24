@@ -82,6 +82,85 @@
     "collaborator_added",
     "collaborator_removed"
   ],
+  "permanent_events": [
+    "merged",
+    "closed_by_owner",
+    "withdrawn_by_author",
+    "closed_by_system",
+    "invitation_accepted",
+    "member_removed",
+    "ownership_transferred"
+  ],
+  "event_permanence": [
+    {
+      "type": "mr_created",
+      "permanent": false
+    },
+    {
+      "type": "reviewer_assigned",
+      "permanent": false
+    },
+    {
+      "type": "assignment_rejected",
+      "permanent": false
+    },
+    {
+      "type": "changes_requested",
+      "permanent": false
+    },
+    {
+      "type": "resubmitted",
+      "permanent": false
+    },
+    {
+      "type": "approved",
+      "permanent": false
+    },
+    {
+      "type": "conflict_detected",
+      "permanent": false
+    },
+    {
+      "type": "merged",
+      "permanent": true
+    },
+    {
+      "type": "closed_by_owner",
+      "permanent": true
+    },
+    {
+      "type": "withdrawn_by_author",
+      "permanent": true
+    },
+    {
+      "type": "closed_by_system",
+      "permanent": true
+    },
+    {
+      "type": "invitation_sent",
+      "permanent": false
+    },
+    {
+      "type": "invitation_accepted",
+      "permanent": true
+    },
+    {
+      "type": "member_removed",
+      "permanent": true
+    },
+    {
+      "type": "ownership_transferred",
+      "permanent": true
+    },
+    {
+      "type": "collaborator_added",
+      "permanent": false
+    },
+    {
+      "type": "collaborator_removed",
+      "permanent": false
+    }
+  ],
   "error_codes": [
     {
       "code": "not_found",

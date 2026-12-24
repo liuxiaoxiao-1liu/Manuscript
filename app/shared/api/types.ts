@@ -93,6 +93,7 @@ export interface NotificationList extends ListEnvelope<NotificationItem> {
 /** 有效成员条目，字段与 server/services/dto.ts 的 ActiveMemberEntry 一致。 */
 export interface MemberSummary {
   user_id: string;
+  display_name: string;
   roles: ProjectRole[];
   joined_at: string;
 }

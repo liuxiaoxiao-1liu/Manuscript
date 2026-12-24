@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { sql } from "drizzle-orm";
+import { lt, sql } from "drizzle-orm";
 
 import { notificationOutbox } from "../../db/schema";
 import type { Database, Transaction } from "./db-types";
@@ -71,6 +71,7 @@ export async function claimOutboxBatch(
       SELECT id
       FROM notification_outbox
       WHERE dead_at IS NULL
+        AND delivered_at IS NULL
         AND (
           claimed_at IS NULL
           OR claimed_at <= now()
@@ -97,14 +98,36 @@ export async function claimOutboxBatch(
   }));
 }
 
-// 投递成功即从队列消行：outbox 只承载「待投递」，已投递事实由 notifications 表承载（02 §6）。
-// op_id 幂等防的是同一事件重复入队，跨进程至少一次投递由 deliver 侧幂等保证。
+// 02 §6：投递成功写 delivered_at，不再被领取也不删除；保留 24 小时供命令幂等重放，
+// 超期由维护任务 purgeDeliveredOutboxBefore 清理，避免投递后立即丢失重放标记。
 export async function markOutboxDelivered(executor: Database, id: string): Promise<boolean> {
   const result = await executor.execute(sql`
-    DELETE FROM notification_outbox
-    WHERE id = ${id} AND dead_at IS NULL
+    UPDATE notification_outbox
+    SET delivered_at = now()
+    WHERE id = ${id} AND dead_at IS NULL AND delivered_at IS NULL
   `);
   return (result.rowCount ?? 0) > 0;
+}
+
+// 02 §2 / §6：已投递行保留 24 小时后清理。
+export async function purgeDeliveredOutboxBefore(
+  executor: Database,
+  cutoff: Date,
+): Promise<number> {
+  const rows = await executor
+    .delete(notificationOutbox)
+    .where(lt(notificationOutbox.deliveredAt, cutoff))
+    .returning({ id: notificationOutbox.id });
+  return rows.length;
+}
+
+// 02 §2 / §6：dead-letter 行保留 7 天供人工排查后清理。
+export async function purgeDeadOutboxBefore(executor: Database, cutoff: Date): Promise<number> {
+  const rows = await executor
+    .delete(notificationOutbox)
+    .where(lt(notificationOutbox.deadAt, cutoff))
+    .returning({ id: notificationOutbox.id });
+  return rows.length;
 }
 
 export interface MarkOutboxFailureInput {

@@ -4,7 +4,7 @@
  * 本层只读：无写操作、无状态迁移、无 HTTP 上下文（07 §3）。错误一律以
  * `HttpBoundaryError`（携带业务码）向上抛，由 HTTP 边界映射为 01 §7 的错误信封。
  */
-export { closeServiceDatabase, getServiceDatabase } from "./deps";
+export { closeServiceDatabase, getServiceDatabase, getServiceDatabaseHandle } from "./deps";
 export type { ReadServiceDeps } from "./deps";
 
 export { SNAPSHOT_TOKEN_TTL_MS, createSnapshotTokenCodec } from "./snapshot-token";
@@ -83,7 +83,6 @@ export type {
   MergeRequestRoundsView,
   MrViewerRelation,
   MyProjectEntryView,
-  MyProjectListResult,
   NotificationEntry,
   NotificationListResult,
   ProjectOverview,

@@ -121,6 +121,53 @@ function collaboratorSuccess(
   });
 }
 
+async function executeCollaboratorCommand(
+  transaction: Parameters<Parameters<typeof withTransaction>[1]>[0],
+  mode: CollaboratorMode,
+  actorId: string | null,
+  projectId: string,
+  mrId: string,
+  input: CollaboratorCommandInput,
+  context: { readonly now: Date; readonly publisher: ReturnType<typeof resolvePublisher> },
+): Promise<MrCommandResult> {
+  const tracker = createLockTracker();
+  const project = await lockProjectSnapshot(transaction, projectId, tracker);
+  if (project === null) {
+    return fail(ErrorCodes.NotFound);
+  }
+  const locked = await lockMrSnapshot(transaction, projectId, mrId, tracker);
+  if (locked === null) {
+    return fail(ErrorCodes.NotFound);
+  }
+  const actor = actorOf(actorId);
+  const targetUserId = input.targetUserId;
+  const mutation = { project, mr: locked.snapshot, actor, targetUserId };
+  const decision =
+    mode === "add" ? evaluateCollaboratorAdd(mutation) : evaluateCollaboratorRemove(mutation);
+  if (!decision.allowed) {
+    return fail(decision.code, locked.snapshot.status);
+  }
+  if (targetUserId === undefined || targetUserId === "") {
+    return fail(ErrorCodes.CollaboratorInvalid);
+  }
+  await persistCollaboration({
+    transaction,
+    mode,
+    project,
+    locked,
+    actor,
+    targetUserId,
+    projectId,
+    mrId,
+    actorId,
+    now: context.now,
+    publisher: context.publisher,
+    opId: input.opId,
+  });
+  const collaboratorIds = await listCollaboratorIds(transaction, mrId);
+  return collaboratorSuccess(projectId, mrId, locked.snapshot, collaboratorIds);
+}
+
 async function runCollaboratorCommand(
   mode: CollaboratorMode,
   actorId: string | null,
@@ -132,46 +179,12 @@ async function runCollaboratorCommand(
   const db = resolveDb(deps);
   const now = resolveNow(deps);
   const publisher = resolvePublisher(deps);
-
-  return withTransaction(db, async (transaction) => {
-    const tracker = createLockTracker();
-    const project = await lockProjectSnapshot(transaction, projectId, tracker);
-    if (project === null) {
-      return fail(ErrorCodes.NotFound);
-    }
-    const locked = await lockMrSnapshot(transaction, projectId, mrId, tracker);
-    if (locked === null) {
-      return fail(ErrorCodes.NotFound);
-    }
-    const actor = actorOf(actorId);
-    const targetUserId = input.targetUserId;
-    const mutation = { project, mr: locked.snapshot, actor, targetUserId };
-    const decision =
-      mode === "add" ? evaluateCollaboratorAdd(mutation) : evaluateCollaboratorRemove(mutation);
-    if (!decision.allowed) {
-      return fail(decision.code, locked.snapshot.status);
-    }
-    if (targetUserId === undefined || targetUserId === "") {
-      return fail(ErrorCodes.CollaboratorInvalid);
-    }
-
-    await persistCollaboration({
-      transaction,
-      mode,
-      project,
-      locked,
-      actor,
-      targetUserId,
-      projectId,
-      mrId,
-      actorId,
+  return withTransaction(db, (transaction) =>
+    executeCollaboratorCommand(transaction, mode, actorId, projectId, mrId, input, {
       now,
       publisher,
-      opId: input.opId,
-    });
-    const collaboratorIds = await listCollaboratorIds(transaction, mrId);
-    return collaboratorSuccess(projectId, mrId, locked.snapshot, collaboratorIds);
-  });
+    }),
+  );
 }
 
 export function addCollaborator(

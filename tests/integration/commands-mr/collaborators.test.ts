@@ -52,7 +52,7 @@ suite("MR 命令：协作者增删（02 §11、02 §6）", () => {
   afterAll(async () => {
     if (handle !== undefined) {
       await cleanupCommandPrefix(handle.db, prefix);
-      release?.();
+      await release?.();
       await handle.pool.end();
     }
   }, 30_000);

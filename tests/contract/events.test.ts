@@ -1,9 +1,10 @@
 import { EVENT_TYPE } from "@contracts/enums";
 import { describe, expect, it } from "vitest";
-import { backticked, parseTableRows, readDoc, sliceSection } from "./support/docs";
+
+import manifest from "../../contracts/enums.json";
 
 // 期望值按 01-common.md §4（permanent = true 的 7 个事件）与 02-backend.md §6（收件人与 permanent 列）
-// 硬编码；同时解析文档原文做交叉校验，任一侧漂移都会失败。
+// 硬编码；文档解析统一由 scripts/spec_source.py 生成到 contracts/enums.json，避免 TS/Python 双重解析。
 
 const EXPECTED_PERMANENT: readonly string[] = [
   "merged",
@@ -28,40 +29,7 @@ const EXPECTED_NON_PERMANENT: readonly string[] = [
   "collaborator_removed",
 ];
 
-interface EventFlag {
-  type: string;
-  permanent: boolean;
-}
-
-const parseCommonPermanent = (): string[] => {
-  const block = sliceSection(readDoc("01-common.md"), "**通知事件 `event_type`**", "## 5.");
-  const line = block.split("\n").find((candidate) => candidate.includes("permanent = true"));
-  if (line === undefined) {
-    throw new Error("01-common.md §4 找不到 permanent = true 的声明行");
-  }
-  return backticked(line).filter((span) => !span.includes(" "));
-};
-
-const parseBackendFlags = (): EventFlag[] => {
-  const block = sliceSection(readDoc("02-backend.md"), "## 6. 通知与 outbox", "## 7.");
-  const flags: EventFlag[] = [];
-  for (const cells of parseTableRows(block)) {
-    const eventCell = cells[0];
-    const permanentCell = cells[2];
-    if (eventCell === undefined || permanentCell === undefined) {
-      continue;
-    }
-    if (permanentCell !== "是" && permanentCell !== "否") {
-      continue;
-    }
-    for (const type of backticked(eventCell)) {
-      flags.push({ type, permanent: permanentCell === "是" });
-    }
-  }
-  return flags;
-};
-
-const backendFlags = parseBackendFlags();
+const backendFlags = manifest.event_permanence;
 
 const sorted = (values: readonly string[]): string[] => [...values].sort();
 
@@ -85,7 +53,7 @@ describe("事件类型与永久性", () => {
 
   it("01-common.md §4 声明的 permanent 集合为 7 个指定事件", () => {
     expect(
-      sorted(parseCommonPermanent()),
+      sorted(manifest.permanent_events),
       "01-common.md §4 的 permanent = true 事件清单不符",
     ).toEqual(sorted(EXPECTED_PERMANENT));
   });

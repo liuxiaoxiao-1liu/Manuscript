@@ -121,7 +121,8 @@ suite("认证路由：注册→登录→会话→登出（02 §14、01 §7）", 
     expect(Object.keys(sessionBody).sort()).toEqual(["csrf_token", "display_name", "user_id"]);
     expect(sessionBody.user_id).toBe(loginBody.user_id);
     expect(sessionBody.display_name).toBe(localPart);
-    expect(sessionBody.csrf_token).not.toBe(loginBody.csrf_token);
+    // 02 §14.4：CSRF 令牌由会话令牌确定性派生，同一会话内稳定，会话查询不轮换。
+    expect(sessionBody.csrf_token).toBe(loginBody.csrf_token);
 
     const logoutResponse = await postLogout(
       logoutRequest({
@@ -240,15 +241,8 @@ suite("认证路由：注册→登录→会话→登出（02 §14、01 §7）", 
     );
     expect(sessionResponse.status).toBe(200);
     const sessionBody = (await sessionResponse.json()) as SessionBody;
-
-    const staleCsrf = await postLogout(
-      logoutRequest({
-        Cookie: cookieText,
-        "X-CSRF-Token": registerBody.csrf_token,
-        "X-Request-Id": "rid-logout-stale-csrf",
-      }),
-    );
-    await expectErrorEnvelope(staleCsrf, 403, ERROR_CODES.forbidden, "rid-logout-stale-csrf");
+    // 02 §14.4：CSRF 令牌由会话令牌确定性派生，同一会话内稳定，反复查询不轮换。
+    expect(sessionBody.csrf_token).toBe(registerBody.csrf_token);
 
     const logoutResponse = await postLogout(
       logoutRequest({

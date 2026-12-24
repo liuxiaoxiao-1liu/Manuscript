@@ -6,7 +6,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-manuscript}
       POSTGRES_DB: ${POSTGRES_DB:-manuscript}
     ports:
-      - "5432:5432"
+      # 仅绑定本机回环，避免把开发数据库暴露到局域网/公网。
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -16,10 +17,23 @@ services:
       timeout: 3s
       retries: 10
 
+  migrate:
+    build:
+      context: .
+      target: worker
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-manuscript}:${POSTGRES_PASSWORD:-manuscript}@postgres:5432/${POSTGRES_DB:-manuscript}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["node", "node_modules/drizzle-kit/bin.cjs", "migrate"]
+    restart: "no"
+
   app:
     build:
       context: .
       target: app
+    restart: unless-stopped
     environment:
       NODE_ENV: production
       APP_URL: ${APP_URL:-http://localhost:3000}
@@ -34,6 +48,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         [
@@ -51,6 +67,7 @@ services:
     build:
       context: .
       target: worker
+    restart: unless-stopped
     environment:
       NODE_ENV: production
       APP_URL: ${APP_URL:-http://localhost:3000}
@@ -64,6 +81,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres-data:

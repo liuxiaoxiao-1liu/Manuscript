@@ -5,6 +5,21 @@ import { ApiError, apiFetch } from "../../shared/api/client";
 export type ReadResult<T> = { kind: "ok"; data: T } | { kind: "failure"; error: ApiError };
 
 const WRITE_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+// 只接受合法主机名/IP 与可选端口，防止 Host 头注入换行或路径把自请求导向外部地址。
+const HOST_PATTERN =
+  /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/i;
+const FALLBACK_HOST = "localhost:3000";
+
+function resolveSafeHost(rawHost: string | null): string {
+  if (rawHost === null) {
+    return FALLBACK_HOST;
+  }
+  const trimmed = rawHost.trim();
+  if (trimmed.length === 0 || trimmed.length > 255 || !HOST_PATTERN.test(trimmed)) {
+    return FALLBACK_HOST;
+  }
+  return trimmed;
+}
 
 /**
  * 服务端组件与 Server Action 里的 fetch 不解析相对路径，也拿不到浏览器 Cookie；
@@ -19,7 +34,7 @@ async function getSessionCsrfToken(baseUrl: string, cookie: string | null): Prom
 export async function serverApiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   // 前端不直接依赖后端配置模块（07 §3），按当前请求的 Host / 协议组装同源绝对地址。
   const incomingHeaders = await headers();
-  const host = incomingHeaders.get("host") ?? "localhost:3000";
+  const host = resolveSafeHost(incomingHeaders.get("host"));
   const protocol = incomingHeaders.get("x-forwarded-proto") === "https" ? "https" : "http";
   const baseUrl = `${protocol}://${host}`;
   const cookie = incomingHeaders.get("cookie");

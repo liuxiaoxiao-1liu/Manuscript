@@ -18,7 +18,7 @@ import {
   validateSession,
   type IssuedSession,
 } from "@server/auth";
-import type { Logger } from "@server/observability/logger";
+import { silentLogger } from "../../support/silent-logger";
 import { FORBIDDEN } from "@server/repositories";
 import { findSessionByTokenHash } from "@server/repositories/sessions";
 import { findUserByEmail } from "@server/repositories/users";
@@ -32,12 +32,6 @@ reportSkip(probe);
 const suite = probe.available ? describe : describe.skip;
 
 const PASSWORD = "correct horse battery";
-const silentLogger: Logger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 
 suite("注册与会话（02 §14.1、§14.3）", () => {
   const prefix = createAuthPrefix("register");
@@ -88,11 +82,13 @@ suite("注册与会话（02 §14.1、§14.3）", () => {
 
   it("注册写入 email_verified_at，返回会话与 CSRF 令牌，库中只落哈希", async () => {
     const email = emailFor(prefix, "hash");
+    const beforeRegister = Date.now();
     const outcome = await register(context(), {
       email: `  ${email.toUpperCase()}  `,
       password: PASSWORD,
       sourceIp: `${prefix}-ip`,
     });
+    const afterRegister = Date.now();
 
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) {
@@ -104,9 +100,9 @@ suite("注册与会话（02 §14.1、§14.3）", () => {
     expect(Buffer.from(issued.csrfToken, "base64url").length).toBe(32);
     expect(issued.sessionToken).not.toBe(issued.csrfToken);
 
-    const ttlMs = issued.expiresAt.getTime() - Date.now();
-    expect(ttlMs).toBeGreaterThan(DEFAULT_AUTH_CONFIG.session.absoluteTtlMs - 5_000);
-    expect(ttlMs).toBeLessThanOrEqual(DEFAULT_AUTH_CONFIG.session.absoluteTtlMs + 1_000);
+    const issuedAt = issued.expiresAt.getTime() - DEFAULT_AUTH_CONFIG.session.absoluteTtlMs;
+    expect(issuedAt).toBeGreaterThanOrEqual(beforeRegister);
+    expect(issuedAt).toBeLessThanOrEqual(afterRegister);
 
     const user = await findUserByEmail(database().db, email);
     expect(user?.id).toBe(issued.userId);
@@ -181,7 +177,7 @@ suite("注册与会话（02 §14.1、§14.3）", () => {
 
   it("会话过期后返回 unauthenticated（不靠 sleep，直接改 expires_at）", async () => {
     const issued = await registered("expired");
-    const past = new Date(Date.now() - 1_000);
+    const past = new Date(0);
 
     await database()
       .db.update(sessions)
@@ -217,10 +213,12 @@ suite("注册与会话（02 §14.1、§14.3）", () => {
     const issued = await registered("logout-ok");
     const ctx = context();
 
+    const beforeLogout = Date.now();
     const done = await logout(ctx, {
       token: issued.sessionToken,
       csrfToken: issued.csrfToken,
     });
+    const afterLogout = Date.now();
     expect(done).toEqual({ ok: true, value: { sessionId: issued.sessionId } });
 
     expect(await validateSession(ctx, { token: issued.sessionToken })).toEqual({
@@ -230,7 +228,9 @@ suite("注册与会话（02 §14.1、§14.3）", () => {
     const row = await findSessionByTokenHash(database().db, sha256Hex(issued.sessionToken));
     expect(row).not.toBeNull();
     expect(row?.revokedAt).toBeInstanceOf(Date);
-    expect(row?.revokedAt?.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    const revokedAt = row?.revokedAt?.getTime() ?? 0;
+    expect(revokedAt).toBeGreaterThanOrEqual(beforeLogout);
+    expect(revokedAt).toBeLessThanOrEqual(afterLogout);
 
     // 已撤销的会话再登出：先判身份，仍按 401。
     expect(await logout(ctx, { token: issued.sessionToken, csrfToken: issued.csrfToken })).toEqual({
@@ -269,29 +269,54 @@ suite("注册与会话（02 §14.1、§14.3）", () => {
     expect(user?.passwordHash).not.toBe(weakHash);
   });
 
-  it("会话查询下发新 CSRF 令牌，旧令牌随即失效", async () => {
-    const issued = await registered("csrf-rotate");
+  it("会话查询返回同一确定性派生 CSRF 令牌，不轮换且不写库", async () => {
+    const issued = await registered("csrf-stable");
     const ctx = context();
+
+    const first = await getCurrentSession(ctx, { token: issued.sessionToken });
+    const second = await getCurrentSession(ctx, { token: issued.sessionToken });
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    if (!first.ok || !second.ok) {
+      return;
+    }
+    expect(first.value.userId).toBe(issued.userId);
+    expect(first.value.sessionId).toBe(issued.sessionId);
+    expect(first.value.csrfToken).toBe(issued.csrfToken);
+    expect(second.value.csrfToken).toBe(issued.csrfToken);
+
+    const row = await findSessionByTokenHash(database().db, sha256Hex(issued.sessionToken));
+    expect(row?.csrfTokenHash).toBe(sha256Hex(issued.csrfToken));
+
+    const done = await logout(ctx, {
+      token: issued.sessionToken,
+      csrfToken: second.value.csrfToken,
+    });
+    expect(done).toEqual({ ok: true, value: { sessionId: issued.sessionId } });
+  });
+
+  it("旧会话哈希不是派生值时，首次会话查询一次性迁移，旧随机令牌随即失效", async () => {
+    const issued = await registered("csrf-migrate");
+    const ctx = context();
+    const legacyToken = "legacy-random-csrf-token-value-0000000000";
+    await database()
+      .db.update(sessions)
+      .set({ csrfTokenHash: sha256Hex(legacyToken) })
+      .where(eq(sessions.id, issued.sessionId));
 
     const current = await getCurrentSession(ctx, { token: issued.sessionToken });
     expect(current.ok).toBe(true);
     if (!current.ok) {
       return;
     }
-    expect(current.value.userId).toBe(issued.userId);
-    expect(current.value.sessionId).toBe(issued.sessionId);
-    expect(current.value.csrfToken).not.toBe(issued.csrfToken);
-
+    expect(current.value.csrfToken).toBe(issued.csrfToken);
     const row = await findSessionByTokenHash(database().db, sha256Hex(issued.sessionToken));
-    expect(row?.csrfTokenHash).toBe(sha256Hex(current.value.csrfToken));
+    expect(row?.csrfTokenHash).toBe(sha256Hex(issued.csrfToken));
 
-    const withOld = await logout(ctx, { token: issued.sessionToken, csrfToken: issued.csrfToken });
-    expect(withOld).toEqual({ ok: false, code: FORBIDDEN });
-
-    const withNew = await logout(ctx, {
+    const withLegacy = await logout(ctx, {
       token: issued.sessionToken,
-      csrfToken: current.value.csrfToken,
+      csrfToken: legacyToken,
     });
-    expect(withNew).toEqual({ ok: true, value: { sessionId: issued.sessionId } });
+    expect(withLegacy).toEqual({ ok: false, code: FORBIDDEN });
   });
 });

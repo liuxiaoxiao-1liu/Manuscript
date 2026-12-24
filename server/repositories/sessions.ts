@@ -120,16 +120,3 @@ export async function refreshSessionCsrf(
     .returning({ id: sessions.id });
   return rows.length;
 }
-
-/** 02 §14.3：`last_seen_at` 只用于审计，不参与有效期计算。 */
-export async function touchSessionLastSeen(
-  transaction: Transaction,
-  input: { readonly sessionId: string; readonly seenAt: Date },
-): Promise<number> {
-  const rows = await transaction
-    .update(sessions)
-    .set({ lastSeenAt: input.seenAt })
-    .where(and(eq(sessions.id, input.sessionId), isNull(sessions.revokedAt)))
-    .returning({ id: sessions.id });
-  return rows.length;
-}

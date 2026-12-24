@@ -10,12 +10,12 @@ import { ERROR_CODES, HttpBoundaryError } from "@server/http";
 import type { Database } from "@server/repositories";
 import { createLockTracker, insertBranch, lockProject } from "@server/repositories";
 
-import { getServiceDatabase } from "../../deps";
+import { getServiceDatabaseForWrite } from "../../deps";
 import { loadProjectSnapshot } from "./context";
 import type { BranchCommandDeps, CreateBranchInput, CreateBranchResult } from "./types";
 
 function resolveDb(deps: BranchCommandDeps): Database {
-  return deps.db ?? (getServiceDatabase() as Database);
+  return deps.db ?? getServiceDatabaseForWrite();
 }
 
 export async function createBranch(

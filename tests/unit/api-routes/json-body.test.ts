@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { readJsonBody } from "../../../app/api/_lib/json-body";
+import { readJsonBody, readOptionalJsonBody } from "../../../app/api/_lib/json-body";
 import { MAX_BODY_BYTES } from "@server/api";
 import { ERROR_CODES, HttpBoundaryError, isHttpBoundaryError } from "@server/http";
 
@@ -81,5 +81,47 @@ describe("64 KiB body 上限", () => {
     const text = paddedJson(MAX_BODY_BYTES + 1);
     expect(new TextEncoder().encode(text).byteLength).toBe(MAX_BODY_BYTES + 1);
     await expectInvalidRequest(requestWithBody(text, "application/json"));
+  });
+});
+
+describe("可选 JSON body（DELETE / MR 动作）", () => {
+  it("无 body 与 Content-Length=0 视为未提供", async () => {
+    expect(
+      await readOptionalJsonBody(new Request("http://localhost/x", { method: "DELETE" })),
+    ).toBe(undefined);
+    const empty = new Request("http://localhost/x", {
+      method: "DELETE",
+      headers: { "Content-Length": "0" },
+    });
+    expect(await readOptionalJsonBody(empty)).toBe(undefined);
+  });
+
+  it("纯空白 body 视为未提供，正常 JSON 可解析", async () => {
+    const blank = new Request("http://localhost/x", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: "   ",
+    });
+    expect(await readOptionalJsonBody(blank)).toBeUndefined();
+
+    const json = new Request("http://localhost/x", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ok: true }),
+    });
+    expect(await readOptionalJsonBody(json)).toEqual({ ok: true });
+  });
+
+  it("超过 64 KiB 的可选 body 同样归 invalid_request，不整段读入内存", async () => {
+    const text = paddedJson(MAX_BODY_BYTES + 1);
+    const request = requestWithBody(text, "application/json");
+    const outcome = await readOptionalJsonBody(request).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+    expect(isHttpBoundaryError(outcome)).toBe(true);
+    if (isHttpBoundaryError(outcome)) {
+      expect(outcome.code).toBe(ERROR_CODES.invalid_request);
+    }
   });
 });

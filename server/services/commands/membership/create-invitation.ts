@@ -195,6 +195,57 @@ async function publishInvitation(
   return { notifications: published.notifications, outbox: published.outboxInserted };
 }
 
+async function executeCreateInvitation(
+  transaction: Transaction,
+  context: {
+    readonly actorId: string;
+    readonly input: CreateInvitationInput;
+    readonly role: ReturnType<typeof validateCreateInput>;
+    readonly normalizedValue: string;
+    readonly now: Date;
+    readonly expiresAt: Date;
+  },
+): Promise<CreateInvitationResult> {
+  const { actorId, input, role, normalizedValue, now, expiresAt } = context;
+  const tracker = createLockTracker();
+  const pointer = await lockProject(transaction, input.projectId, tracker);
+  if (pointer === null) {
+    throw new HttpBoundaryError(ERROR_CODES.not_found);
+  }
+  // 02 §7：幂等重放不豁免权限，必须先按当前权限校验，被撤权者重放返 403。
+  const snapshot = await authorizeCreate(transaction, pointer, actorId);
+  const marker = await findReplayMarker(transaction, {
+    opId: input.opId,
+    actorId,
+    projectId: input.projectId,
+  });
+  if (marker !== null) {
+    return replayInvitation(transaction, marker.payload, input.projectId);
+  }
+  const created = await writeInvitation(transaction, input, role, normalizedValue, expiresAt);
+  const published = await publishInvitation(
+    transaction,
+    input,
+    actorId,
+    snapshot,
+    created,
+    normalizedValue,
+    now,
+  );
+  return {
+    replayed: false,
+    invitationId: created.invitationId,
+    token: created.token,
+    projectId: input.projectId,
+    role,
+    identityType: input.identityType,
+    normalizedValue,
+    expiresAt: expiresAt.toISOString(),
+    notificationsInserted: published.notifications,
+    outboxInserted: published.outbox,
+  };
+}
+
 export async function createInvitation(
   actorId: string | null,
   input: CreateInvitationInput,
@@ -208,43 +259,14 @@ export async function createInvitation(
   const now = resolveCommandNow(deps);
   const expiresAt = new Date(now.getTime() + input.expiresInHours * 60 * 60 * 1000);
   const db = resolveCommandDatabase(deps);
-
-  return db.transaction(async (transaction) => {
-    const tracker = createLockTracker();
-    const pointer = await lockProject(transaction, input.projectId, tracker);
-    if (pointer === null) {
-      throw new HttpBoundaryError(ERROR_CODES.not_found);
-    }
-    const marker = await findReplayMarker(transaction, {
-      opId: input.opId,
+  return db.transaction((transaction) =>
+    executeCreateInvitation(transaction, {
       actorId,
-      projectId: input.projectId,
-    });
-    if (marker !== null) {
-      return replayInvitation(transaction, marker.payload, input.projectId);
-    }
-    const snapshot = await authorizeCreate(transaction, pointer, actorId);
-    const created = await writeInvitation(transaction, input, role, normalizedValue, expiresAt);
-    const published = await publishInvitation(
-      transaction,
       input,
-      actorId,
-      snapshot,
-      created,
+      role,
       normalizedValue,
       now,
-    );
-    return {
-      replayed: false,
-      invitationId: created.invitationId,
-      token: created.token,
-      projectId: input.projectId,
-      role,
-      identityType: input.identityType,
-      normalizedValue,
-      expiresAt: expiresAt.toISOString(),
-      notificationsInserted: published.notifications,
-      outboxInserted: published.outbox,
-    };
-  });
+      expiresAt,
+    }),
+  );
 }

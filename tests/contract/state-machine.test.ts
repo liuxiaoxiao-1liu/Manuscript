@@ -1,6 +1,7 @@
 import { MR_STATUS, TRANSITION_ID, type MrStatus, type TransitionId } from "@contracts/enums";
 import { describe, expect, it } from "vitest";
-import { firstToken, parseTableRows, readDoc, sliceSection } from "./support/docs";
+
+import manifest from "../../contracts/enums.json";
 
 // 状态机期望值按 05-qa.md §4 的状态转移矩阵与 02-backend.md §3 的守卫表硬编码。
 // 05 §4 的「期望」列有部分行只写中文（如 T6 写「待我审」），无法稳定解析成状态对，
@@ -132,18 +133,6 @@ const EDGES: readonly Edge[] = [
   },
 ];
 
-const TRANSITION_PATTERN = /^T\d+[a-z]?$/;
-
-const transitionIdsOf = (doc: "02-backend.md" | "05-qa.md"): string[] => {
-  const block =
-    doc === "02-backend.md"
-      ? sliceSection(readDoc(doc), "## 3. 状态转移落地", "## 4.")
-      : sliceSection(readDoc(doc), "## 4. 状态转移矩阵", "## 5.");
-  return parseTableRows(block)
-    .map((cells) => firstToken(cells[0]))
-    .filter((token) => TRANSITION_PATTERN.test(token));
-};
-
 const idsInEdges = new Set<string>(EDGES.map((edge) => edge.id));
 
 describe("状态机不变量", () => {
@@ -224,7 +213,7 @@ describe("转移编号与契约对齐", () => {
   });
 
   it("建模的每条转移都能在 05-qa.md §4 矩阵中找到对应行", () => {
-    const documented = new Set(transitionIdsOf("05-qa.md"));
+    const documented = new Set<string>(manifest.qa_transitions);
     for (const id of idsInEdges) {
       expect(documented.has(id), `${id} 在 05-qa.md §4 矩阵中缺少对应行`).toBe(true);
     }
@@ -237,7 +226,7 @@ describe("转移编号与契约对齐", () => {
 
   it("02-backend.md §3 的转移清单与 TRANSITION_ID 一致", () => {
     expect(
-      [...transitionIdsOf("02-backend.md")].sort(),
+      [...manifest.transitions].sort(),
       "02-backend.md §3 的转移表与 contracts 的 TRANSITION_ID 不一致",
     ).toEqual([...TRANSITION_ID].sort());
   });

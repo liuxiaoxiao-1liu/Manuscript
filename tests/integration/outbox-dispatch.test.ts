@@ -77,10 +77,16 @@ suite("outbox 领取、投递与死信（02 §6 / 07 §5）", () => {
     expect(mine).toHaveLength(6);
     expect(new Set(mine).size).toBe(6);
     expect(first.claimed + second.claimed).toBe(6);
-    expect(await countOutboxRows(database().db, runPrefix)).toBe(0);
+    // 投递成功保留行并写 delivered_at，不再被领取；重复派发不会再次投递。
+    expect(await countOutboxRows(database().db, runPrefix)).toBe(6);
+    const rows = await database()
+      .db.select({ deliveredAt: notificationOutbox.deliveredAt })
+      .from(notificationOutbox)
+      .where(eq(notificationOutbox.opId, mine[0] ?? ""));
+    expect(rows[0]?.deliveredAt).not.toBeNull();
   });
 
-  it("投递成功后消行，重复派发不再投递", async () => {
+  it("投递成功后写 delivered_at 保留行，重复派发不再投递", async () => {
     const runPrefix = `${prefix}-success`;
     await seedOutboxOps(database().db, runPrefix, 1);
 
@@ -99,7 +105,12 @@ suite("outbox 领取、投递与死信（02 §6 / 07 §5）", () => {
     const first = await dispatchOutboxOnce(deps);
     expect(first).toEqual({ claimed: 1, delivered: 1, failed: 0, deadLettered: 0 });
     expect(calls).toBe(1);
-    expect(await countOutboxRows(database().db, runPrefix)).toBe(0);
+    expect(await countOutboxRows(database().db, runPrefix)).toBe(1);
+    const rows = await database()
+      .db.select({ deliveredAt: notificationOutbox.deliveredAt })
+      .from(notificationOutbox)
+      .where(eq(notificationOutbox.opId, `${runPrefix}-op-0`));
+    expect(rows[0]?.deliveredAt).not.toBeNull();
 
     const second = await dispatchOutboxOnce(deps);
     expect(second.claimed).toBe(0);

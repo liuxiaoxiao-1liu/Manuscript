@@ -148,6 +148,29 @@ export async function listReceivedInvitations(
   });
 }
 
+async function authorizeSentInvitations(
+  executor: ReturnType<typeof resolveExecutor>,
+  actorId: string | null,
+  projectId: string,
+) {
+  if (actorId === null) {
+    throw notVisible();
+  }
+  const project = await loadProjectById(executor, projectId);
+  if (project === null) {
+    throw notVisible();
+  }
+  const access = decideResourceAccess({
+    project: project.snapshot,
+    actor: actorOf(actorId),
+    resource: "pending_invitation_sent",
+  });
+  if (!access.visible) {
+    throw new HttpBoundaryError(access.code);
+  }
+  return actorId;
+}
+
 /** 发出的待处理邀请（项目内）：仅主编可见，未登录与其他身份同形 404；归档项目 410。 */
 export async function listSentInvitations(
   actorId: string | null,
@@ -155,34 +178,17 @@ export async function listSentInvitations(
   query: PageQuery = {},
   deps: ReadServiceDeps = {},
 ): Promise<SentInvitationListResult> {
-  if (actorId === null) {
-    throw notVisible();
-  }
   const executor = resolveExecutor(deps);
-  const project = await loadProjectById(executor, projectId);
-  if (project === null) {
-    throw notVisible();
-  }
-  const actor = actorOf(actorId);
-  const access = decideResourceAccess({
-    project: project.snapshot,
-    actor,
-    resource: "pending_invitation_sent",
-  });
-  if (!access.visible) {
-    throw new HttpBoundaryError(access.code);
-  }
-
+  const authorizedActorId = await authorizeSentInvitations(executor, actorId, projectId);
   const now = resolveNow(deps);
   const secret = resolveSecret(deps);
   const page = resolvePageQuery(query, {
     scope: `sent_invitations:${projectId}`,
-    userId: actorId,
+    userId: authorizedActorId,
     secret,
     now,
   });
   const cursor = page.cursor === null ? null : toCursor(page.cursor);
-
   const [result, total] = await Promise.all([
     listPendingSentInvitationPage(executor, {
       projectId,
@@ -192,7 +198,6 @@ export async function listSentInvitations(
     }),
     countPendingSentInvitations(executor, { projectId, now }),
   ]);
-
   return createListEnvelope({
     items: result.rows.map(toSentItem),
     total,

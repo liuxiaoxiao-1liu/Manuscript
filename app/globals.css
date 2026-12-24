@@ -2,15 +2,22 @@
 @import "../contracts/tokens.css";
 
 /* 设计令牌由 scripts/gen-tokens.py 从 06-design-system frontmatter 生成到
-   contracts/tokens.css，此处只做全局基线，不重复定义令牌值（07 §11）。 */
+   contracts/tokens.css，只在本文件 @import 一次（Tailwind 需在同一 CSS 管线里处理 @theme），
+   app/layout.tsx 不再重复引入（07 §11）。 */
 @layer base {
   body {
     @apply bg-surface font-sans text-on-surface;
+    /* 本地自托管字体变量来自 app/layout.tsx 的 next/font/local；中文按系统栈回退。 */
+    --font-sans: var(--font-inter-loaded), ui-sans-serif, system-ui, sans-serif;
+    --font-mono: var(--font-jetbrains-loaded), ui-monospace, SFMono-Regular, monospace;
+    --font-serif:
+      "Noto Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", ui-serif, Georgia,
+      serif;
     color-scheme: dark;
     /* 壁纸满屏 + 暗色 scrim 是主题的全局底图，取值见 06-design-system §Colors（v1.2）。 */
     background-image:
       linear-gradient(180deg, rgba(8, 14, 11, 0.44) 0%, rgba(8, 14, 11, 0.32) 100%),
-      url("/wallpaper.jpg");
+      url("/wallpaper.webp");
     background-position:
       center,
       center 38%;
@@ -19,7 +26,26 @@
     background-attachment: fixed;
   }
 
+  /* 移动端禁用 fixed 背景，避免滚动时整屏重绘。 */
+  @media (max-width: 768px) {
+    body {
+      background-attachment: scroll;
+    }
+  }
+
   ::selection {
     background-color: rgba(241, 236, 220, 0.3);
+  }
+}
+
+/* 尊重系统减少动态效果偏好：关闭脉冲骨架等装饰动画。 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }

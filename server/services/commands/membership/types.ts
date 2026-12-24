@@ -7,7 +7,7 @@
 import type { CloseReason, MrStatus } from "@contracts/enums";
 import type { TransitionKey } from "@server/domain";
 import type { Database } from "@server/repositories";
-import { getServiceDatabase } from "../../deps";
+import { getServiceDatabaseForWrite } from "../../deps";
 
 export interface CommandDeps {
   readonly db?: Database;
@@ -86,7 +86,7 @@ export function resolveCommandDatabase(deps: CommandDeps): Database {
   }
   // getServiceDatabase 的返回类型是只读执行器，池上实际持有写事务能力；
   // 写命令统一显式从 deps 注入数据库，缺省仅用于进程内装配。
-  return getServiceDatabase() as Database;
+  return getServiceDatabaseForWrite();
 }
 
 export function resolveCommandNow(deps: CommandDeps): Date {

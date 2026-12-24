@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
 
 import { ROLE } from "../../../features/contracts/values";
-import { shouldNotFound, shouldRedirectToLogin } from "../../../features/http/classify";
 import { readResource } from "../../../features/http/read";
 import { nextPageHref, readQueryValue } from "../../../features/lists/page-link";
 import { viewerRelationLabel } from "../../../features/mr/relation";
-import { Chip, EmptyBlock, FailureBlock, PageShell } from "../../../features/ui/blocks";
-import { buildLoginHref, buildQueryString } from "../../_lib/page-auth";
+import { Chip, EmptyBlock, PageShell } from "../../../features/ui/blocks";
+import { buildQueryString } from "../../_lib/page-auth";
+import { renderPageFailure } from "../../_lib/page-failure";
 import { buildListQuery } from "../../../shared/api/client";
 import type {
   ListEnvelope,
@@ -70,6 +69,56 @@ function MergeRequestRow({
   );
 }
 
+function MergeRequestsContent({
+  slug,
+  items,
+  total,
+  canCreateMr,
+  nextHref,
+}: {
+  readonly slug: string;
+  readonly items: readonly MergeRequestListItem[];
+  readonly total: number;
+  readonly canCreateMr: boolean;
+  readonly nextHref: string | null;
+}) {
+  return (
+    <PageShell title="合并请求" description="你可访问的合并请求">
+      <div className="flex flex-wrap items-center gap-sm">
+        {/* total 直接展示，不前端重算（03-frontend §5）。 */}
+        <p className="text-body-sm text-on-surface-variant">共 {total} 个合并请求</p>
+        {canCreateMr ? (
+          <Link
+            href={`/projects/${encodeURIComponent(slug)}/merge-requests/new`}
+            className="ml-auto text-body-md text-primary underline-offset-4 hover:underline"
+          >
+            新建合并请求
+          </Link>
+        ) : null}
+      </div>
+      {items.length === 0 ? (
+        <EmptyBlock message="暂无合并请求" />
+      ) : (
+        <ul className="space-y-sm">
+          {items.map((mr) => (
+            <li key={mr.mr_id}>
+              <MergeRequestRow slug={slug} mr={mr} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {nextHref === null ? null : (
+        <Link
+          href={nextHref}
+          className="inline-block text-body-md text-primary underline-offset-4 hover:underline"
+        >
+          下一页
+        </Link>
+      )}
+    </PageShell>
+  );
+}
+
 export default async function MergeRequestsPage({
   params,
   searchParams,
@@ -90,63 +139,23 @@ export default async function MergeRequestsPage({
     ),
     readResource<ProjectOverview>(`/api/projects/${encodeURIComponent(slug)}`),
   ]);
-
   for (const failure of [result, overviewResult]) {
     if (failure.kind !== "failure") continue;
-    // 401 先于 404 判断：项目内资源才用 404 表达不可见（01-common §8）。
-    if (shouldRedirectToLogin(failure.error.code)) {
-      redirect(buildLoginHref(basePath, query));
-    }
-    if (shouldNotFound(failure.error.code)) notFound();
-    return (
-      <PageShell title="合并请求">
-        <FailureBlock error={failure.error} />
-      </PageShell>
-    );
+    return renderPageFailure({ title: "合并请求", path: basePath, query, error: failure.error });
   }
-
   if (result.kind !== "ok" || overviewResult.kind !== "ok") {
     throw new Error("合并请求列表读取结果异常");
   }
-
   const canCreateMr =
     overviewResult.data.viewer_roles.includes(ROLE.OWNER) ||
     overviewResult.data.viewer_roles.includes(ROLE.AUTHOR);
-  const nextHref = nextPageHref(basePath, result.data);
-
   return (
-    <PageShell title="合并请求" description="你可访问的合并请求">
-      <div className="flex flex-wrap items-center gap-sm">
-        {/* total 直接展示，不前端重算（03-frontend §5）。 */}
-        <p className="text-body-sm text-on-surface-variant">共 {result.data.total} 个合并请求</p>
-        {canCreateMr ? (
-          <Link
-            href={`/projects/${encodeURIComponent(slug)}/merge-requests/new`}
-            className="ml-auto text-body-md text-primary underline-offset-4 hover:underline"
-          >
-            新建合并请求
-          </Link>
-        ) : null}
-      </div>
-      {result.data.items.length === 0 ? (
-        <EmptyBlock message="暂无合并请求" />
-      ) : (
-        <ul className="space-y-sm">
-          {result.data.items.map((mr) => (
-            <li key={mr.mr_id}>
-              <MergeRequestRow slug={slug} mr={mr} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {nextHref === null ? null : (
-        <Link
-          href={nextHref}
-          className="inline-block text-body-md text-primary underline-offset-4 hover:underline"
-        >
-          下一页
-        </Link>
-      )}
-    </PageShell>
+    <MergeRequestsContent
+      slug={slug}
+      items={result.data.items}
+      total={result.data.total}
+      canCreateMr={canCreateMr}
+      nextHref={nextPageHref(basePath, result.data)}
+    />
   );
 }

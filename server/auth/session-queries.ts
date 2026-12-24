@@ -1,6 +1,6 @@
 import { refreshSessionCsrf, revokeSessionById } from "../repositories/sessions";
 import type { AuthContext } from "./context";
-import { checkCsrf, createCsrfToken } from "./csrf";
+import { checkCsrf, deriveCsrfToken } from "./csrf";
 import { UNAUTHENTICATED } from "./error-codes";
 import { authFailure, authSuccess, type AuthOutcome } from "./outcome";
 import { loadUsableSession } from "./session";
@@ -8,9 +8,8 @@ import { loadUsableSession } from "./session";
 /**
  * 会话查询与登出（02 §14.3、§11）。
  *
- * 会话查询要「返回当前身份与 CSRF 令牌」，而服务端只存哈希（§14.4），
- * 因此每次查询都轮换一次 CSRF 令牌并换掉哈希：这是唯一既满足「只存哈希」
- * 又能重新下发令牌的口径（见交付说明「文档回写建议」）。
+ * CSRF 令牌由服务端密钥与会话令牌确定性派生（02 §14.4），同一会话内稳定：
+ * 正常查询只读不写库；历史会话（哈希仍为旧的随机值）首次查询时迁移一次哈希。
  */
 
 export interface CurrentSession {
@@ -24,26 +23,30 @@ export async function getCurrentSession(
   ctx: AuthContext,
   input: { readonly token: string | null | undefined },
 ): Promise<AuthOutcome<CurrentSession>> {
-  return ctx.db.transaction(async (transaction) => {
-    const row = await loadUsableSession(transaction, ctx, input.token);
-    if (row === null) {
-      return authFailure<CurrentSession>(UNAUTHENTICATED);
-    }
-    const csrfToken = createCsrfToken();
-    const updated = await refreshSessionCsrf(transaction, {
-      sessionId: row.id,
-      csrfTokenHash: csrfToken.digest,
-      seenAt: ctx.clock(),
-    });
+  const rawToken = input.token;
+  const row = await loadUsableSession(ctx.db, ctx, rawToken);
+  if (row === null || rawToken === null || rawToken === undefined) {
+    return authFailure<CurrentSession>(UNAUTHENTICATED);
+  }
+  const csrfToken = deriveCsrfToken(ctx.config.csrfSecret, rawToken);
+  if (row.csrfTokenHash !== csrfToken.digest) {
+    // 兼容旧会话：哈希不是派生值时一次性迁移，仍只落哈希不存明文。
+    const updated = await ctx.db.transaction((transaction) =>
+      refreshSessionCsrf(transaction, {
+        sessionId: row.id,
+        csrfTokenHash: csrfToken.digest,
+        seenAt: ctx.clock(),
+      }),
+    );
     if (updated === 0) {
       return authFailure<CurrentSession>(UNAUTHENTICATED);
     }
-    return authSuccess({
-      sessionId: row.id,
-      userId: row.userId,
-      csrfToken: csrfToken.token,
-      expiresAt: row.expiresAt,
-    });
+  }
+  return authSuccess({
+    sessionId: row.id,
+    userId: row.userId,
+    csrfToken: csrfToken.token,
+    expiresAt: row.expiresAt,
   });
 }
 

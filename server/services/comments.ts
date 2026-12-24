@@ -31,7 +31,7 @@ import {
 import type { CommentRow, Database, Executor, Transaction } from "@server/repositories";
 
 import {
-  getServiceDatabase,
+  getServiceDatabaseForWrite,
   resolveExecutor,
   resolveNow,
   resolveSecret,
@@ -92,7 +92,7 @@ function invalidRequest(reason: string): HttpBoundaryError {
 }
 
 function resolveWriteDb(deps: CommentWriteDeps): Database {
-  return deps.db ?? (getServiceDatabase() as Database);
+  return deps.db ?? getServiceDatabaseForWrite();
 }
 
 function pageQueryOf(query: CommentListQuery): PageQuery {

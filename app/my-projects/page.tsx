@@ -59,32 +59,13 @@ function ProjectCard({ project }: { project: MyProject }) {
   );
 }
 
-export default async function MyProjectsPage({
-  searchParams,
+function MyProjectsContent({
+  data,
+  nextHref,
 }: {
-  searchParams: Promise<SearchParams>;
+  readonly data: ListEnvelope<MyProject>;
+  readonly nextHref: string | null;
 }) {
-  const { cursor, snapshotToken } = await readPaging(searchParams);
-  const query = buildQueryString({ cursor, snapshot_token: snapshotToken });
-  const result = await readResource<ListEnvelope<MyProject>>(
-    buildListQuery("/api/my-projects", { cursor, snapshotToken }),
-  );
-
-  if (result.kind === "failure") {
-    // 401 先于 404 判断：项目内资源才用 404 表达不可见（01-common §8）。
-    if (shouldRedirectToLogin(result.error.code)) {
-      redirect(buildLoginHref("/my-projects", query));
-    }
-    if (shouldNotFound(result.error.code)) notFound();
-    return (
-      <PageShell title="我的项目">
-        <FailureBlock error={result.error} />
-      </PageShell>
-    );
-  }
-
-  const nextHref = nextPageHref("/my-projects", result.data);
-
   return (
     <PageShell title="我的项目" description="你参与的全部项目与各自角色">
       <div className="flex flex-wrap gap-md">
@@ -102,12 +83,12 @@ export default async function MyProjectsPage({
         </Link>
       </div>
       {/* total 直接展示，不前端重算（03-frontend §5）。 */}
-      <p className="text-body-sm text-on-surface-variant">共 {result.data.total} 个项目</p>
-      {result.data.items.length === 0 ? (
+      <p className="text-body-sm text-on-surface-variant">共 {data.total} 个项目</p>
+      {data.items.length === 0 ? (
         <EmptyBlock message="你还没有参与任何项目" />
       ) : (
         <ul className="space-y-sm">
-          {result.data.items.map((project) => (
+          {data.items.map((project) => (
             <li key={project.project_id}>
               <ProjectCard project={project} />
             </li>
@@ -123,5 +104,32 @@ export default async function MyProjectsPage({
         </Link>
       )}
     </PageShell>
+  );
+}
+
+export default async function MyProjectsPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const { cursor, snapshotToken } = await readPaging(searchParams);
+  const query = buildQueryString({ cursor, snapshot_token: snapshotToken });
+  const result = await readResource<ListEnvelope<MyProject>>(
+    buildListQuery("/api/my-projects", { cursor, snapshotToken }),
+  );
+  if (result.kind === "failure") {
+    // 401 先于 404 判断：项目内资源才用 404 表达不可见（01-common §8）。
+    if (shouldRedirectToLogin(result.error.code)) {
+      redirect(buildLoginHref("/my-projects", query));
+    }
+    if (shouldNotFound(result.error.code)) notFound();
+    return (
+      <PageShell title="我的项目">
+        <FailureBlock error={result.error} />
+      </PageShell>
+    );
+  }
+  return (
+    <MyProjectsContent data={result.data} nextHref={nextPageHref("/my-projects", result.data)} />
   );
 }

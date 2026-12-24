@@ -1,5 +1,6 @@
-import { createDatabase, type DatabaseHandle } from "@db/client";
-import { getConfig } from "@server/config";
+import type { PoolClient } from "pg";
+
+import { getServiceDatabaseHandle } from "@server/services";
 
 import { createApiRoute } from "../../_lib/route-handler";
 
@@ -11,33 +12,25 @@ const READINESS_TIMEOUT_MS = 1500;
 const READY_BODY = { status: "ready" } as const;
 const UNAVAILABLE_BODY = { status: "unavailable" } as const;
 
-let cachedHandle: DatabaseHandle | null = null;
-
-function database(): DatabaseHandle {
-  if (cachedHandle === null) {
-    const config = getConfig();
-    cachedHandle = createDatabase(config.DATABASE_URL, config.DB_POOL_MAX);
-  }
-  return cachedHandle;
-}
-
 async function probeDatabase(timeoutMs: number): Promise<boolean> {
-  let timer: NodeJS.Timeout | undefined;
+  let client: PoolClient | undefined;
   try {
-    await Promise.race([
-      database().pool.query("select 1"),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("readiness probe timed out")), timeoutMs);
-      }),
-    ]);
+    // 复用服务层单例池，不另建第二套连接；SET LOCAL statement_timeout 让数据库侧真正取消慢查询，
+    // 而不是只丢弃 Promise 让连接继续被占用。
+    client = await getServiceDatabaseHandle().pool.connect();
+    await client.query("BEGIN");
+    await client.query(`SET LOCAL statement_timeout = ${Math.max(1, Math.trunc(timeoutMs))}`);
+    await client.query("SELECT 1");
+    await client.query("ROLLBACK");
     return true;
   } catch {
+    if (client !== undefined) {
+      await client.query("ROLLBACK").catch(() => undefined);
+    }
     // 对外只暴露 503 与固定状态，内部原因不进响应体（07 §4）。
     return false;
   } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
+    client?.release();
   }
 }
 

@@ -29,7 +29,7 @@ import {
   lockProject,
 } from "@server/repositories";
 
-import { getServiceDatabase } from "../../deps";
+import { getServiceDatabaseForWrite } from "../../deps";
 import { loadBranchBaseline, loadBranchRelatedMrs, loadProjectSnapshot } from "./context";
 import type {
   BranchCommandDeps,
@@ -39,7 +39,7 @@ import type {
 } from "./types";
 
 function resolveDb(deps: BranchCommandDeps): Database {
-  return deps.db ?? (getServiceDatabase() as Database);
+  return deps.db ?? getServiceDatabaseForWrite();
 }
 
 function assertUniqueParagraphIds(items: readonly CommitParagraphInput[]): void {
@@ -102,7 +102,16 @@ function buildNextSnapshot(args: BuildSnapshotArgs): ContentSnapshot {
     });
   });
 
-  const baselineOrdered = [...args.baseline.entries].sort(
+  appendTombstones(entries, mentioned, args.baseline);
+  return buildBranchSnapshot(entries);
+}
+
+function appendTombstones(
+  entries: ParagraphSnapshotEntry[],
+  mentioned: ReadonlySet<string>,
+  baseline: ContentSnapshot,
+): void {
+  const baselineOrdered = [...baseline.entries].sort(
     (left, right) => left.position - right.position,
   );
   for (const entry of baselineOrdered) {
@@ -117,8 +126,6 @@ function buildNextSnapshot(args: BuildSnapshotArgs): ContentSnapshot {
       isTombstone: true,
     });
   }
-
-  return buildBranchSnapshot(entries);
 }
 
 function projectParagraphs(snapshot: ContentSnapshot) {
@@ -165,6 +172,53 @@ async function authorizeCommit(
   return { branch, latest };
 }
 
+async function executeCommitBranch(
+  transaction: Transaction,
+  actorId: string,
+  input: CommitBranchInput,
+  now: Date,
+  newId: (prefix: string) => string,
+): Promise<BranchCommitResult> {
+  const tracker = createLockTracker();
+  const pointer = await lockProject(transaction, input.projectId, tracker);
+  if (pointer === null) {
+    throw new HttpBoundaryError(ERROR_CODES.not_found);
+  }
+  const { branch, latest } = await authorizeCommit(transaction, actorId, input, pointer);
+  const newCount = input.paragraphs.filter((item) => item.paragraph_id === null).length;
+  const newParagraphIds = await allocateParagraphIds(transaction, {
+    projectId: input.projectId,
+    count: newCount,
+  });
+  const baseline = await loadBranchBaseline(transaction, pointer, branch.id, latest?.id ?? null);
+  const snapshot = buildNextSnapshot({
+    items: input.paragraphs,
+    baseline,
+    newParagraphIds,
+  });
+  const contentHash = aggregateContentHash(snapshot);
+  const commit = await insertBranchCommit(transaction, {
+    id: newId("commit"),
+    branchId: branch.id,
+    seq: (latest?.seq ?? 0) + 1,
+    contentHash,
+    createdAt: now,
+  });
+  await insertSnapshot(transaction, {
+    projectId: input.projectId,
+    sourceType: BRANCH_COMMIT_SOURCE,
+    sourceId: commit.id,
+    snapshot,
+  });
+  return {
+    commit_id: commit.id,
+    branch_id: branch.id,
+    seq: commit.seq,
+    content_hash: commit.contentHash,
+    paragraphs: projectParagraphs(snapshot),
+  };
+}
+
 export async function commitBranch(
   actorId: string | null,
   input: CommitBranchInput,
@@ -177,46 +231,7 @@ export async function commitBranch(
   const db = resolveDb(deps);
   const now = deps.now ?? new Date();
   const newId = deps.newId ?? ((prefix: string) => `${prefix}-${randomUUID()}`);
-
-  return db.transaction(async (transaction) => {
-    const tracker = createLockTracker();
-    const pointer = await lockProject(transaction, input.projectId, tracker);
-    if (pointer === null) {
-      throw new HttpBoundaryError(ERROR_CODES.not_found);
-    }
-    const { branch, latest } = await authorizeCommit(transaction, actorId, input, pointer);
-
-    const newCount = input.paragraphs.filter((item) => item.paragraph_id === null).length;
-    const newParagraphIds = await allocateParagraphIds(transaction, {
-      projectId: input.projectId,
-      count: newCount,
-    });
-    const baseline = await loadBranchBaseline(transaction, pointer, branch.id, latest?.id ?? null);
-    const snapshot = buildNextSnapshot({
-      items: input.paragraphs,
-      baseline,
-      newParagraphIds,
-    });
-    const contentHash = aggregateContentHash(snapshot);
-    const commit = await insertBranchCommit(transaction, {
-      id: newId("commit"),
-      branchId: branch.id,
-      seq: (latest?.seq ?? 0) + 1,
-      contentHash,
-      createdAt: now,
-    });
-    await insertSnapshot(transaction, {
-      projectId: input.projectId,
-      sourceType: BRANCH_COMMIT_SOURCE,
-      sourceId: commit.id,
-      snapshot,
-    });
-    return {
-      commit_id: commit.id,
-      branch_id: branch.id,
-      seq: commit.seq,
-      content_hash: commit.contentHash,
-      paragraphs: projectParagraphs(snapshot),
-    };
-  });
+  return db.transaction((transaction) =>
+    executeCommitBranch(transaction, actorId, input, now, newId),
+  );
 }

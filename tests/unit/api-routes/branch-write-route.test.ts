@@ -3,6 +3,7 @@
  *
  * 守卫顺序（02 §3.1）：路径参数形状 400 → 未登录 401 → CSRF 403 → 请求体 400。
  */
+import { silentLogger } from "../../support/silent-logger";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createAuthContext, createCsrfToken, SESSION_COOKIE_NAME } from "@server/auth";
@@ -15,13 +16,6 @@ import { POST as commitBranchRoute } from "../../../app/api/projects/[slug]/bran
 
 const FUTURE = new Date("2099-01-01T00:00:00.000Z");
 const SESSION_TOKEN = "unit-branch-session-token";
-
-const silentLogger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 
 interface SessionFixture {
   readonly cookie: string;

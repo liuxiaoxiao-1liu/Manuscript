@@ -1,5 +1,5 @@
 import { createServer, type Server, type Socket } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { REQUEST_ID_HEADER } from "@server/http";
 import { GET as getLive } from "../../../app/api/health/live/route";
@@ -49,6 +49,8 @@ describe("GET /api/health/ready 超时降级（07 §5）", () => {
     process.env.DATABASE_URL = `postgres://manuscript:manuscript@127.0.0.1:${address.port}/manuscript`;
     process.env.SESSION_SECRET = "s".repeat(32);
     process.env.CURSOR_SECRET = "c".repeat(32);
+    // 配置与服务层连接池在模块级缓存：重置模块注册表，确保使用本用例的假 DATABASE_URL。
+    vi.resetModules();
     const route = await import("../../../app/api/health/ready/route");
     getReady = route.GET;
   }, 10_000);

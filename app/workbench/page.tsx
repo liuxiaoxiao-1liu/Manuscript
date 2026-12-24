@@ -49,22 +49,46 @@ async function loadAllPages<T>(path: string): Promise<LoadResult<T>> {
   }
 }
 
+const PROJECT_LOAD_CONCURRENCY = 4;
+
 async function loadWorkbenchEntries(): Promise<LoadResult<WorkbenchMrEntry>> {
   const projects = await loadAllPages<MyProject>("/api/my-projects");
   if (projects.kind === "failure") {
     return projects;
   }
-  const entries: WorkbenchMrEntry[] = [];
-  for (const project of projects.items) {
-    if (!shouldLoadWorkbenchProject(project)) continue;
-    const mrs = await loadAllPages<MergeRequestListItem>(
-      `/api/projects/${encodeURIComponent(project.slug)}/merge-requests`,
-    );
-    const resolved = resolveWorkbenchProjectEntries(project, mrs);
-    if (resolved.kind === "failure") {
-      return resolved;
+  // 项目 MR 列表并发拉取（限并发 4），结果按原项目顺序归并，避免 N+1 串行拖慢首屏。
+  const perProject: (LoadResult<WorkbenchMrEntry> | undefined)[] = new Array(projects.items.length);
+  let nextIndex = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = nextIndex;
+      nextIndex += 1;
+      const project = projects.items[index];
+      if (project === undefined) return;
+      if (!shouldLoadWorkbenchProject(project)) {
+        perProject[index] = { kind: "ok", items: [] };
+        continue;
+      }
+      const mrs = await loadAllPages<MergeRequestListItem>(
+        `/api/projects/${encodeURIComponent(project.slug)}/merge-requests`,
+      );
+      const resolved = resolveWorkbenchProjectEntries(project, mrs);
+      perProject[index] =
+        resolved.kind === "failure" ? resolved : { kind: "ok", items: resolved.entries };
     }
-    entries.push(...resolved.entries);
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(PROJECT_LOAD_CONCURRENCY, projects.items.length) }, () =>
+      worker(),
+    ),
+  );
+  const entries: WorkbenchMrEntry[] = [];
+  for (const result of perProject) {
+    if (result === undefined) continue;
+    if (result.kind === "failure") {
+      return result;
+    }
+    entries.push(...result.items);
   }
   return { kind: "ok", items: entries };
 }

@@ -1,5 +1,3 @@
-"use client";
-
 import { Chip } from "../../../../../features/ui/blocks";
 import type { CommentEntry } from "../../../../../shared/api/types";
 import { formatUtcDateTime } from "../../../../../shared/format/date";
@@ -12,6 +10,7 @@ import { cx } from "../../../../../shared/ui/cx";
 export function CommentItem({ comment }: { readonly comment: CommentEntry }) {
   return (
     <article
+      id={`comment-${comment.comment_id}`}
       className={cx(
         "rounded border p-md backdrop-blur-sm",
         comment.voided

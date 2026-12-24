@@ -1,6 +1,7 @@
 /**
  * 评论与讨论串集成测试的共享装配（07 §10：真实库、唯一前缀、可清理）。
  */
+import { silentLogger } from "../../support/silent-logger";
 import { randomUUID } from "node:crypto";
 
 import { like } from "drizzle-orm";
@@ -243,13 +244,6 @@ async function seedBaselineComments(
   });
   return inReviewCommentId;
 }
-
-const silentLogger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 
 export interface IdentityAuth {
   readonly cookie: string;

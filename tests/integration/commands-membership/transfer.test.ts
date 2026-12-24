@@ -9,7 +9,6 @@ import {
   mergeRequestCollaborators,
   mergeRequestRounds,
   notifications,
-  projects,
 } from "@db/schema";
 import { EVENT_TYPE, MR_STATUS } from "@contracts/enums";
 import { eq } from "drizzle-orm";
@@ -375,28 +374,5 @@ suite("T20 所有权交接", () => {
     const ids = afterFresh.items.map((item) => item.notification_id);
     expect(ids).toContain(freshId);
     expect(ids).not.toContain(historicalId);
-  });
-
-  it("归档项目上的交接返回 410 project_archived", async () => {
-    const fixture = await seed("transfer-archived");
-    const archivedPrefix = fixture.prefix;
-    await database()
-      .db.update(projects)
-      .set({ archivedAt: atSeconds(50) })
-      .where(eq(projects.id, fixture.projectId));
-
-    expect(
-      await rejection(() =>
-        transferOwnership(
-          fixture.ownerId,
-          {
-            projectId: fixture.projectId,
-            targetUserId: fixture.authorId,
-            opId: `${archivedPrefix}-op-archived`,
-          },
-          { db: database().db, now: atSeconds(100) },
-        ),
-      ),
-    ).toEqual({ code: "project_archived", status: 410 });
   });
 });

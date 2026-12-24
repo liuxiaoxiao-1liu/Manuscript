@@ -4,7 +4,8 @@
  * 只做路径/载荷解析、会话与 CSRF 入口、响应投影和错误信封映射；
  * 转移守卫、事务与通知由 server/services/commands/mr 判定，不在路由层复述（07 §3）。
  */
-import { MR_STATUS, type CloseReason, type ErrorCode, type MrStatus } from "@contracts/enums";
+import type { CloseReason, ErrorCode, MrStatus } from "@contracts/enums";
+import { Status } from "@server/domain";
 import {
   opaqueIdSchema,
   parseAssignMrBody,
@@ -29,7 +30,7 @@ import {
   requireWriteActor,
 } from "../../../../invitations/_lib/write-context";
 
-const APPROVED_SELF_STATUS = MR_STATUS[5];
+const APPROVED_SELF_STATUS = Status.ApprovedSelf;
 
 function invalidRequest(cause?: unknown): HttpBoundaryError {
   return new HttpBoundaryError(ERROR_CODES.invalid_request, cause === undefined ? {} : { cause });

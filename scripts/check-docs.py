@@ -6,8 +6,10 @@
 退出码：0 通过，1 失败。
 """
 
+import os
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -76,6 +78,7 @@ def record(name, ok, detail=""):
     results.append((name, ok, detail))
 
 
+@lru_cache(maxsize=None)
 def read(path):
     return path.read_text(encoding="utf-8")
 
@@ -92,10 +95,16 @@ EXCLUDED_DIRS = {
 }
 
 
+@lru_cache(maxsize=1)
 def md_files():
-    return sorted(
-        p for p in ROOT.rglob("*.md") if not (set(p.parts) & EXCLUDED_DIRS)
-    )
+    """用 os.walk 剪枝被排除目录，避免 rglob 进入 node_modules / .next。"""
+    found = []
+    for current, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
+        for name in files:
+            if name.endswith(".md"):
+                found.append(Path(current) / name)
+    return tuple(sorted(found))
 
 
 def check_links():
@@ -230,7 +239,11 @@ def main():
         print("缺少 AGENTS.md")
         return 1
 
-    data, problems = spec_source.collect()
+    try:
+        data, problems = spec_source.collect()
+    except (ValueError, KeyError, IndexError) as error:
+        print(f"文档解析失败：{error}")
+        return 1
 
     check_links()
     check_rule_ids()

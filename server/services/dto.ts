@@ -23,6 +23,7 @@ export interface ProjectOverview {
 /** 01 §5.2：成员列表只含有效成员。 */
 export interface ActiveMemberEntry {
   readonly user_id: string;
+  readonly display_name: string;
   readonly roles: readonly ProjectRole[];
   readonly joined_at: string;
 }
@@ -40,11 +41,6 @@ export interface MyProjectEntryView {
   readonly roles: readonly ProjectRole[];
   readonly archived: boolean;
   readonly read_only: boolean;
-}
-
-export interface MyProjectListResult {
-  readonly items: readonly MyProjectEntryView[];
-  readonly total: number;
 }
 
 /** 03 §3：判定「我与该 MR 的关系」的优先级。 */

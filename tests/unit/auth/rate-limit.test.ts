@@ -97,6 +97,40 @@ describe("滚动窗口限流器（02 §14.5）", () => {
     expect(() => limiter.isLimited("k", 0)).toThrow(TypeError);
     expect(() => limiter.isLimited("k", 1.5)).toThrow(TypeError);
   });
+
+  it("键数达到上限时优先清理过期桶，避免伪造键导致内存无界增长", () => {
+    const { clock, advance } = createClock();
+    const limiter = createSlidingWindowLimiter({ windowMs: WINDOW_MS, clock, maxKeys: 2 });
+
+    limiter.record("a");
+    limiter.record("b");
+    advance(WINDOW_MS + 1);
+    limiter.record("c");
+
+    expect(limiter.count("a")).toBe(0);
+    expect(limiter.count("b")).toBe(0);
+    expect(limiter.count("c")).toBe(1);
+  });
+
+  it("无过期桶可清理时按最早写入淘汰", () => {
+    const { clock } = createClock();
+    const limiter = createSlidingWindowLimiter({ windowMs: WINDOW_MS, clock, maxKeys: 2 });
+
+    limiter.record("a");
+    limiter.record("b");
+    limiter.record("c");
+
+    expect(limiter.count("a")).toBe(0);
+    expect(limiter.count("b")).toBe(1);
+    expect(limiter.count("c")).toBe(1);
+  });
+
+  it("键数上限必须是正整数", () => {
+    const { clock } = createClock();
+    expect(() => createSlidingWindowLimiter({ windowMs: WINDOW_MS, clock, maxKeys: 0 })).toThrow(
+      TypeError,
+    );
+  });
 });
 
 describe("02 §14.5 的阈值常量", () => {

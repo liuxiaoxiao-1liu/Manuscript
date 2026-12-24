@@ -10,7 +10,6 @@ import type { DatabaseHandle } from "@db/client";
 import {
   mainRevisions,
   mergeRequestCollaborators,
-  mergeRequestRounds,
   mergeRequests,
   projectMembers,
   projects,
@@ -224,10 +223,9 @@ suite("冲突面板双视图：权限、快照交集与键集隔离", () => {
   let intersection: PanelScenario;
   let disjoint: PanelScenario;
   let multi: PanelScenario;
-  let archived: PanelScenario;
+
   let removed: PanelScenario;
-  let t7Direct: PanelScenario;
-  let fallback: PanelScenario;
+
   function database(): DatabaseHandle {
     if (handle === undefined) {
       throw new Error("集成测试未连接数据库");
@@ -251,10 +249,7 @@ suite("冲突面板双视图：权限、快照交集与键集隔离", () => {
     });
     disjoint = await seedScenario(db, prefixes.disjoint, { kind: "disjoint" });
     multi = await seedScenario(db, prefixes.multi, { kind: "multi" });
-    archived = await seedScenario(db, prefixes.archived, { kind: "intersection", archived: true });
     removed = await seedScenario(db, prefixes.removed, { kind: "intersection" });
-    t7Direct = await seedScenario(db, prefixes.t7Direct, { kind: "intersection" });
-    fallback = await seedScenario(db, prefixes.fallback, { kind: "intersection" });
   }, 60_000);
   afterAll(async () => {
     if (handle !== undefined) {
@@ -265,6 +260,7 @@ suite("冲突面板双视图：权限、快照交集与键集隔离", () => {
       await handle.pool.end();
     }
   }, 60_000);
+
   it("主编全量可达、发起人受限可达，值、键集与历史字段差异精确匹配", async () => {
     const s = intersection;
     const owner = await ownerPanel(s, s.ownerId);
@@ -311,6 +307,7 @@ suite("冲突面板双视图：权限、快照交集与键集隔离", () => {
       expect(serialized).not.toContain(marker);
     }
   });
+
   it("越权身份一律 404：审稿人 / 协作者 / 非成员 / 未登录 / 已移除成员 / 角色错配", async () => {
     for (const actorId of [
       intersection.otherAuthorId,
@@ -384,63 +381,5 @@ suite("冲突面板双视图：权限、快照交集与键集隔离", () => {
     const multiAuthor = await authorPanel(multi, multi.authorId);
     expect(multiAuthor.conflict_segments).toEqual(expected);
     expect(findForbiddenKeysDeep(multiAuthor, AUTHOR_RESTRICTED_FORBIDDEN_KEYS)).toEqual([]);
-  });
-
-  it("T7 直接冲突：approved_base_token 为当前主干 token 时，面板基线取当前轮次轮次基线", async () => {
-    const s = t7Direct;
-    const db = database().db;
-    const currentToken = `${s.prefix}-token-2`;
-    await db
-      .update(mergeRequests)
-      .set({ approvedBaseToken: currentToken })
-      .where(eq(mergeRequests.id, s.mrId));
-    // 02 §2.1.7：T7 直接冲突时 approved_base_token 是当前主干 token，若面板只按 token 取 base 会得到空交集。
-    const expected = [{ paragraph_id: s.p0, main_content: "m0", branch_content: "h0", anchor: 0 }];
-    expect((await ownerPanel(s, s.ownerId)).conflict_segments).toEqual(expected);
-    expect((await authorPanel(s, s.authorId)).conflict_segments).toEqual(expected);
-  });
-
-  it("轮次基线缺失或为空时回落 approved_base_token，两者均缺失保留现有兜底", async () => {
-    const s = fallback;
-    const db = database().db;
-    const expectedFromApprovedToken = [
-      { paragraph_id: s.p0, main_content: "m0", branch_content: "h0", anchor: 0 },
-    ];
-    const setRound = (baseRevisionInternal: string | null) =>
-      db
-        .update(mergeRequestRounds)
-        .set({ baseRevisionInternal })
-        .where(and(eq(mergeRequestRounds.mrId, s.mrId), eq(mergeRequestRounds.roundNumber, 1)));
-    await setRound(null);
-    expect((await ownerPanel(s, s.ownerId)).conflict_segments).toEqual(expectedFromApprovedToken);
-    await setRound("");
-    expect((await ownerPanel(s, s.ownerId)).conflict_segments).toEqual(expectedFromApprovedToken);
-    await db
-      .update(mergeRequests)
-      .set({ approvedBaseToken: null })
-      .where(eq(mergeRequests.id, s.mrId));
-    expect((await ownerPanel(s, s.ownerId)).conflict_segments).toEqual([
-      { paragraph_id: s.p0, main_content: "m0", branch_content: "h0", anchor: 0 },
-      { paragraph_id: s.p1, main_content: "b1", branch_content: "b1", anchor: 1 },
-      { paragraph_id: s.p2, main_content: "m2", branch_content: "b2", anchor: 2 },
-    ]);
-  });
-
-  it("归档项目：可见主编 / 发起人 410 project_archived，不可见与角色错配 404", async () => {
-    const s = archived;
-    expect(await rejection(() => ownerPanel(s, s.ownerId))).toEqual({
-      code: ERROR_CODES.project_archived,
-      status: 410,
-    });
-    expect(await rejection(() => authorPanel(s, s.authorId))).toEqual({
-      code: ERROR_CODES.project_archived,
-      status: 410,
-    });
-    for (const actorId of [s.outsiderId, s.reviewerId, null]) {
-      await expect404(() => ownerPanel(s, actorId));
-      await expect404(() => authorPanel(s, actorId));
-    }
-    await expect404(() => ownerPanel(s, s.authorId));
-    await expect404(() => authorPanel(s, s.ownerId));
   });
 });

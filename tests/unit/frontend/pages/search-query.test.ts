@@ -112,10 +112,10 @@ describe("搜索结果条目的来源文案、落地链接与 key", () => {
     expect(searchItemSourceLabel(commentItem)).toBe("评论");
   });
 
-  it("链接分别落公开页 / 分支页 / MR 详情页", () => {
-    expect(searchItemHref("a b", mainItem)).toBe("/p/a%20b");
-    expect(searchItemHref("a b", branchItem)).toBe("/projects/a%20b/branches/b%2F1");
-    expect(searchItemHref("a b", commentItem)).toBe("/projects/a%20b/mrs/mr%2F1");
+  it("链接分别落公开页 / 分支页 / MR 详情页，并携带定位锚点", () => {
+    expect(searchItemHref("a b", mainItem)).toBe("/p/a%20b#paragraph-p-1");
+    expect(searchItemHref("a b", branchItem)).toBe("/projects/a%20b/branches/b%2F1#paragraph-p-2");
+    expect(searchItemHref("a b", commentItem)).toBe("/projects/a%20b/mrs/mr%2F1#comment-c-1");
   });
 
   it("React key 由来源与资源 ID 组成", () => {

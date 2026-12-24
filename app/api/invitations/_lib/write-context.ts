@@ -11,7 +11,7 @@ import { checkCsrf, loadUsableSession } from "@server/auth";
 import { ERROR_CODES, HttpBoundaryError } from "@server/http";
 
 import { getAuthRuntime } from "../../_lib/auth-runtime";
-import { readJsonBody } from "../../_lib/json-body";
+import { readOptionalJsonBody as readOptionalJsonBodyFromRequest } from "../../_lib/json-body";
 import { readSessionToken } from "../../_lib/session-cookie";
 
 export const CSRF_TOKEN_HEADER = "X-CSRF-Token";
@@ -56,15 +56,5 @@ export function resolveOpId(request: Request, scope: string): string {
 
 /** DELETE 移出成员允许空 body：无 body、Content-Length=0 或空文本视作未提供载荷。 */
 export async function readOptionalJsonBody(request: Request): Promise<unknown | undefined> {
-  if (request.body === null) {
-    return undefined;
-  }
-  if (request.headers.get("content-length") === "0") {
-    return undefined;
-  }
-  const text = await request.clone().text();
-  if (text.trim() === "") {
-    return undefined;
-  }
-  return readJsonBody(request);
+  return readOptionalJsonBodyFromRequest(request);
 }

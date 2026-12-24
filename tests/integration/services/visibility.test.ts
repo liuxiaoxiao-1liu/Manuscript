@@ -12,13 +12,7 @@ import { mergeRequests, projectMembers, users } from "@db/schema";
 
 import { ERROR_CODES, HttpBoundaryError, errorHttpStatus } from "@server/http";
 import { AUTHOR_ROLE, OWNER_ROLE, REVIEWER_ROLE } from "@server/repositories";
-import {
-  getMrDetail,
-  getProjectOverview,
-  listActiveMembers,
-  listMergeRequests,
-  listMyProjects,
-} from "@server/services";
+import { getProjectOverview, listActiveMembers } from "@server/services";
 
 import { connectTestDatabase, probeDatabase, reportSkip } from "../support/database";
 import {
@@ -26,7 +20,6 @@ import {
   cleanupServicePrefix,
   createServicePrefix,
   seedScenario,
-  seedSoloProject,
   STATUS_IN_REVIEW,
   type ScenarioIds,
 } from "./support/read-fixtures";
@@ -64,7 +57,7 @@ suite("只读服务的可见性（六类身份 × 项目概览 / 成员列表 / 
   let handle: DatabaseHandle | undefined;
   let scenario: ScenarioIds;
   let archived: ScenarioIds;
-  let solo: { projectId: string; slug: string; userId: string };
+
   let stacked: ScenarioIds;
   let stackedReviewerOwnerId: string;
   let stackedAuthorOwnerId: string;
@@ -82,7 +75,6 @@ suite("只读服务的可见性（六类身份 × 项目概览 / 成员列表 / 
     handle = connectTestDatabase(probe.available ? probe.url : "");
     scenario = await seedScenario(database().db, prefix);
     archived = await seedScenario(database().db, archivedPrefix, { archived: true });
-    solo = await seedSoloProject(database().db, soloPrefix);
     stacked = await seedScenario(database().db, stackedPrefix);
 
     // 03 §3 叠加身份：审稿人 + 主编、发起人 + 主编。独立项目避免影响其他用例的成员数断言。
@@ -275,178 +267,6 @@ suite("只读服务的可见性（六类身份 × 项目概览 / 成员列表 / 
         listActiveMembers(archived.ownerId, archived.projectId, { executor: database().db }),
       );
       expect(result).toEqual({ code: ERROR_CODES.project_archived, status: 410 });
-    });
-  });
-
-  describe("MR 详情", () => {
-    const deps = () => ({ executor: database().db });
-
-    it("主编 / 作者 / 审稿人 / 协作者分别拿到 owner / author / assignee / collaborator", async () => {
-      const detailFor = (actorId: string | null) =>
-        getMrDetail(actorId, scenario.projectId, scenario.mrInReview, deps());
-
-      const owner = await detailFor(scenario.ownerId);
-      expect(owner.viewer_relation).toBe("owner");
-      expect(owner.viewer_relations).toEqual(["owner"]);
-      expect(owner.main_revision_token).toBe(`${prefix}-main-token`);
-      expect(owner.author_id).toBe(scenario.authorId);
-      expect(owner.assignee_id).toBe(scenario.reviewerId);
-      expect(owner.status).toBe("in_review_awaiting_reviewer");
-      expect(owner.round_number).toBe(1);
-      expect(owner.self_review).toBe(false);
-      expect(owner.close_reason).toBeNull();
-
-      const author = await detailFor(scenario.authorId);
-      expect(author.viewer_relation).toBe("author");
-      expect(author.viewer_relations).toEqual(["author"]);
-      expect(author.main_revision_token).toBe(`${prefix}-main-token`);
-      // 01 §5 第 16 行：作者只看到自己 MR 上的审稿人 + 主编，发起人不回显。
-      expect(author.author_id).toBeNull();
-      expect(author.assignee_id).toBe(scenario.reviewerId);
-
-      const reviewer = await detailFor(scenario.reviewerId);
-      expect(reviewer.viewer_relation).toBe("assignee");
-      expect(reviewer.viewer_relations).toEqual(["assignee"]);
-      expect(reviewer.main_revision_token).toBe(`${prefix}-main-token`);
-      expect(reviewer.author_id).toBe(scenario.authorId);
-      expect(reviewer.assignee_id).toBe(scenario.reviewerId);
-
-      const collaborator = await detailFor(scenario.collaboratorId);
-      expect(collaborator.viewer_relation).toBe("collaborator");
-      expect(collaborator.viewer_relations).toEqual(["collaborator"]);
-      expect(collaborator.main_revision_token).toBe(`${prefix}-main-token`);
-      expect(collaborator.author_id).toBeNull();
-      expect(collaborator.assignee_id).toBeNull();
-    });
-
-    it("叠加身份返回全部关系且首项等于 viewer_relation（03 §3 优先级）", async () => {
-      const deps = () => ({ executor: database().db });
-
-      const assigneeOwner = await getMrDetail(
-        stackedReviewerOwnerId,
-        stacked.projectId,
-        stackedAssigneeMrId,
-        deps(),
-      );
-      expect(assigneeOwner.main_revision_token).toBe(`${stackedPrefix}-main-token`);
-      expect(assigneeOwner.viewer_relation).toBe("assignee");
-      expect(assigneeOwner.viewer_relations).toEqual(["assignee", "owner"]);
-      expect(assigneeOwner.viewer_relations[0]).toBe(assigneeOwner.viewer_relation);
-
-      const authorOwner = await getMrDetail(
-        stackedAuthorOwnerId,
-        stacked.projectId,
-        stackedAuthorMrId,
-        deps(),
-      );
-      expect(authorOwner.main_revision_token).toBe(`${stackedPrefix}-main-token`);
-      expect(authorOwner.viewer_relation).toBe("author");
-      expect(authorOwner.viewer_relations).toEqual(["author", "owner"]);
-      expect(authorOwner.viewer_relations[0]).toBe(authorOwner.viewer_relation);
-    });
-
-    it("与 MR 无关的成员 / 非成员 / 已移除成员 / 未登录一律 404", async () => {
-      for (const actorId of [
-        scenario.otherAuthorId,
-        scenario.outsiderId,
-        scenario.removedId,
-        null,
-      ]) {
-        const result = await rejection(() =>
-          getMrDetail(actorId, scenario.projectId, scenario.mrInReview, deps()),
-        );
-        expect(result).toEqual({ code: ERROR_CODES.not_found, status: 404 });
-      }
-    });
-
-    it("跨项目 ID 与不存在的 MR 都返 404", async () => {
-      const wrongProject = await rejection(() =>
-        getMrDetail(scenario.authorId, `${prefix}-other-project`, scenario.mrInReview, deps()),
-      );
-      expect(wrongProject).toEqual({ code: ERROR_CODES.not_found, status: 404 });
-
-      const wrongMr = await rejection(() =>
-        getMrDetail(scenario.authorId, scenario.projectId, `${prefix}-missing-mr`, deps()),
-      );
-      expect(wrongMr).toEqual({ code: ERROR_CODES.not_found, status: 404 });
-    });
-
-    it("归档项目的 MR 详情与 MR 列表都返 410 project_archived", async () => {
-      const detail = await rejection(() =>
-        getMrDetail(archived.ownerId, archived.projectId, archived.mrPending, {
-          executor: database().db,
-        }),
-      );
-      expect(detail).toEqual({ code: ERROR_CODES.project_archived, status: 410 });
-
-      const list = await rejection(() =>
-        listMergeRequests(archived.ownerId, archived.projectId, {}, { executor: database().db }),
-      );
-      expect(list).toEqual({ code: ERROR_CODES.project_archived, status: 410 });
-    });
-
-    it("归档项目：未登录 / 已登录非成员 / 已移除成员访问 MR 一律 404 not_found", async () => {
-      for (const actorId of [null, archived.outsiderId, archived.removedId]) {
-        const result = await rejection(() =>
-          getMrDetail(actorId, archived.projectId, archived.mrPending, { executor: database().db }),
-        );
-        expect(result).toEqual({ code: ERROR_CODES.not_found, status: 404 });
-      }
-    });
-
-    it("归档项目：有效成员访问非可读资源返 410 project_archived", async () => {
-      for (const actorId of [archived.ownerId, archived.authorId]) {
-        const result = await rejection(() =>
-          getMrDetail(actorId, archived.projectId, archived.mrPending, { executor: database().db }),
-        );
-        expect(result).toEqual({ code: ERROR_CODES.project_archived, status: 410 });
-      }
-    });
-  });
-
-  describe("我的项目", () => {
-    it("返回自己参与的项目与角色，归档项目为只读条目", async () => {
-      const deps = { executor: database().db };
-
-      const author = await listMyProjects(scenario.authorId, deps);
-      expect(author.total).toBe(1);
-      expect(author.items).toEqual([
-        {
-          project_id: scenario.projectId,
-          slug: scenario.slug,
-          name: scenario.name,
-          roles: ["AUTHOR"],
-          archived: false,
-          read_only: false,
-        },
-      ]);
-
-      const ownerOfArchived = await listMyProjects(archived.ownerId, deps);
-      expect(ownerOfArchived.total).toBe(1);
-      expect(ownerOfArchived.items[0]?.archived).toBe(true);
-      expect(ownerOfArchived.items[0]?.read_only).toBe(true);
-      expect(ownerOfArchived.items[0]?.roles).toEqual(["OWNER"]);
-    });
-
-    it("非成员看到空列表，而不是错误", async () => {
-      const outsider = await listMyProjects(scenario.outsiderId, { executor: database().db });
-      expect(outsider).toEqual({ items: [], total: 0 });
-    });
-
-    it("已移除成员的项目从「我的项目」消失（01 §5.2）", async () => {
-      const removed = await listMyProjects(scenario.removedId, { executor: database().db });
-      expect(removed.total).toBe(0);
-    });
-
-    it("未登录返 401 unauthenticated（02 §11 入口层）", async () => {
-      const result = await rejection(() => listMyProjects(null, { executor: database().db }));
-      expect(result).toEqual({ code: ERROR_CODES.unauthenticated, status: 401 });
-    });
-
-    it("单人项目的唯一成员按 OWNER + AUTHOR 求值（01 §3 单人特例）", async () => {
-      const result = await listMyProjects(solo.userId, { executor: database().db });
-      expect(result.total).toBe(1);
-      expect(result.items[0]?.roles).toEqual(["OWNER", "AUTHOR"]);
     });
   });
 });

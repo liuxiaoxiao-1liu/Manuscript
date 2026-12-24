@@ -191,6 +191,80 @@ async function publishTransfer(
   return { notifications: published.notifications, outbox: published.outboxInserted };
 }
 
+async function replayTransferIfPresent(
+  transaction: Transaction,
+  actorId: string,
+  input: TransferOwnershipInput,
+): Promise<TransferOwnershipResult | null> {
+  const marker = await findReplayMarker(transaction, {
+    opId: input.opId,
+    actorId,
+    projectId: input.projectId,
+  });
+  if (marker === null) {
+    return null;
+  }
+  const operator = await findUserById(transaction, actorId);
+  if (operator === null) {
+    throw new HttpBoundaryError(ERROR_CODES.not_found);
+  }
+  return replayTransfer(
+    marker.payload,
+    input.projectId,
+    actorId,
+    input.targetUserId,
+    operator.permissionVersion,
+  );
+}
+
+async function executeTransfer(
+  transaction: Transaction,
+  actorId: string,
+  input: TransferOwnershipInput,
+  now: Date,
+): Promise<TransferOwnershipResult> {
+  const tracker = createLockTracker();
+  const pointer = await lockProject(transaction, input.projectId, tracker);
+  if (pointer === null) {
+    throw new HttpBoundaryError(ERROR_CODES.not_found);
+  }
+  const replayed = await replayTransferIfPresent(transaction, actorId, input);
+  if (replayed !== null) {
+    return replayed;
+  }
+  const before = await loadSnapshot(transaction, pointer);
+  const decision = authorizeTransfer(before, pointer, actorId, input, now);
+  const { removedCollaboratorRows, permissionVersion } = await applyOwnershipChange(
+    transaction,
+    input,
+    actorId,
+    now,
+    tracker,
+  );
+  // T20 撤销旧主编 OWNER 后按 T18 收回其未结 MR 的审稿指派，避免不变量 1 悬空。
+  const after = await loadSnapshot(transaction, pointer);
+  const mrs = await loadOpenMrSnapshots(transaction, input.projectId);
+  const transitions = planTransferUnassignments({
+    project: after,
+    actor: actorOf(actorId),
+    now: now.toISOString(),
+    main: mainSummaryOf(pointer),
+    mrs,
+  });
+  await persistPlannedTransitions(transaction, { project: after, mrs }, transitions);
+  const published = await publishTransfer(transaction, input, actorId, decision, transitions, now);
+  return {
+    replayed: false,
+    projectId: input.projectId,
+    previousOwnerId: actorId,
+    nextOwnerId: input.targetUserId,
+    removedCollaboratorRows,
+    permissionVersion,
+    notificationsInserted: published.notifications,
+    outboxInserted: published.outbox,
+  };
+}
+
 export async function transferOwnership(
   actorId: string | null,
   input: TransferOwnershipInput,
@@ -201,67 +275,5 @@ export async function transferOwnership(
   }
   const db = resolveCommandDatabase(deps);
   const now = resolveCommandNow(deps);
-  return db.transaction(async (transaction) => {
-    const tracker = createLockTracker();
-    const pointer = await lockProject(transaction, input.projectId, tracker);
-    if (pointer === null) {
-      throw new HttpBoundaryError(ERROR_CODES.not_found);
-    }
-    const marker = await findReplayMarker(transaction, {
-      opId: input.opId,
-      actorId,
-      projectId: input.projectId,
-    });
-    if (marker !== null) {
-      const operator = await findUserById(transaction, actorId);
-      if (operator === null) {
-        throw new HttpBoundaryError(ERROR_CODES.not_found);
-      }
-      return replayTransfer(
-        marker.payload,
-        input.projectId,
-        actorId,
-        input.targetUserId,
-        operator.permissionVersion,
-      );
-    }
-    const before = await loadSnapshot(transaction, pointer);
-    const decision = authorizeTransfer(before, pointer, actorId, input, now);
-    const { removedCollaboratorRows, permissionVersion } = await applyOwnershipChange(
-      transaction,
-      input,
-      actorId,
-      now,
-      tracker,
-    );
-    // T20 撤销旧主编 OWNER 后按 T18 收回其未结 MR 的审稿指派，避免不变量 1 悬空。
-    const after = await loadSnapshot(transaction, pointer);
-    const mrs = await loadOpenMrSnapshots(transaction, input.projectId);
-    const transitions = planTransferUnassignments({
-      project: after,
-      actor: actorOf(actorId),
-      now: now.toISOString(),
-      main: mainSummaryOf(pointer),
-      mrs,
-    });
-    await persistPlannedTransitions(transaction, { project: after, mrs }, transitions);
-    const published = await publishTransfer(
-      transaction,
-      input,
-      actorId,
-      decision,
-      transitions,
-      now,
-    );
-    return {
-      replayed: false,
-      projectId: input.projectId,
-      previousOwnerId: actorId,
-      nextOwnerId: input.targetUserId,
-      removedCollaboratorRows,
-      permissionVersion,
-      notificationsInserted: published.notifications,
-      outboxInserted: published.outbox,
-    };
-  });
+  return db.transaction((transaction) => executeTransfer(transaction, actorId, input, now));
 }

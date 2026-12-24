@@ -29,17 +29,35 @@ const adoptSession = (session: AuthSession): AuthSession => {
 const postJson = <T>(path: string, body: unknown): Promise<T> =>
   apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) }, { csrfTokenStore });
 
-export const loginWithPassword = async (input: LoginInput): Promise<AuthSession> =>
-  adoptSession(await postJson<AuthSession>("/api/auth/login", input));
+// 会话变化通知：布局级导航挂载不卸载，登录 / 注册 / 登出后需要主动重取会话。
+const SESSION_CHANGED_EVENT = "manuscript:session-changed";
 
-export const registerAccount = async (input: RegisterInput): Promise<AuthSession> =>
-  adoptSession(await postJson<AuthSession>("/api/auth/register", input));
+export const SESSION_CHANGED_EVENT_NAME = SESSION_CHANGED_EVENT;
+
+const notifySessionChanged = (): void => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SESSION_CHANGED_EVENT));
+  }
+};
+
+export const loginWithPassword = async (input: LoginInput): Promise<AuthSession> => {
+  const session = adoptSession(await postJson<AuthSession>("/api/auth/login", input));
+  notifySessionChanged();
+  return session;
+};
+
+export const registerAccount = async (input: RegisterInput): Promise<AuthSession> => {
+  const session = adoptSession(await postJson<AuthSession>("/api/auth/register", input));
+  notifySessionChanged();
+  return session;
+};
 
 export const logout = async (): Promise<void> => {
   try {
     await apiFetch<void>("/api/auth/logout", { method: "POST" }, { csrfTokenStore });
   } finally {
     csrfTokenStore.clear();
+    notifySessionChanged();
   }
 };
 

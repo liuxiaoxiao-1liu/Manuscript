@@ -105,62 +105,69 @@ function parsePayload(text: string): SnapshotTokenPayload {
   return { scope, userId, issuedAt };
 }
 
+function signSnapshotBody(secret: string, body: Buffer): string {
+  return createHmac("sha256", secret).update(body).digest("base64url");
+}
+
+function issueSnapshotToken(secret: string, scope: string, userId: string, issuedAt: Date): string {
+  assertIssuable(scope, userId, issuedAt);
+  const body = Buffer.from(JSON.stringify({ s: scope, u: userId, t: issuedAt.getTime() }), "utf8");
+  return `${body.toString("base64url")}.${signSnapshotBody(secret, body)}`;
+}
+
+function parseAndVerifySnapshot(
+  secret: string,
+  token: string,
+  expected: SnapshotExpectation,
+  now: Date,
+): SnapshotTokenPayload {
+  if (typeof token !== "string" || token === "" || token.length > MAX_TOKEN_LENGTH) {
+    throw invalidSnapshot("length");
+  }
+  const segments = token.split(".");
+  const [bodySegment, signatureSegment] = segments;
+  if (segments.length !== 2 || bodySegment === undefined || signatureSegment === undefined) {
+    throw invalidSnapshot("segments");
+  }
+  const body = decodeSegment(bodySegment);
+  if (!BASE64URL_PATTERN.test(signatureSegment)) {
+    throw invalidSnapshot("signature-charset");
+  }
+  const expectedSignature = Buffer.from(signSnapshotBody(secret, body), "utf8");
+  const actualSignature = Buffer.from(signatureSegment, "utf8");
+  if (
+    expectedSignature.length !== actualSignature.length ||
+    !timingSafeEqual(expectedSignature, actualSignature)
+  ) {
+    throw invalidSnapshot("signature-mismatch");
+  }
+  const payload = parsePayload(body.toString("utf8"));
+  if (payload.scope !== expected.scope) {
+    throw invalidSnapshot("scope-mismatch");
+  }
+  if (payload.userId !== expected.userId) {
+    throw invalidSnapshot("user-mismatch");
+  }
+  assertFreshPayload(payload.issuedAt, now);
+  return payload;
+}
+
+function assertFreshPayload(issuedAt: number, now: Date): void {
+  const age = now.getTime() - issuedAt;
+  if (age > SNAPSHOT_TOKEN_TTL_MS) {
+    throw invalidSnapshot("expired");
+  }
+  if (age < -CLOCK_SKEW_MS) {
+    throw invalidSnapshot("issued-in-future");
+  }
+}
+
 export function createSnapshotTokenCodec(secret: string): SnapshotTokenCodec {
   if (typeof secret !== "string" || secret.length < 32) {
     throw new RangeError("snapshot 签名密钥至少 32 个字符");
   }
-
-  function sign(body: Buffer): string {
-    return createHmac("sha256", secret).update(body).digest("base64url");
-  }
-
-  function issue(scope: string, userId: string, issuedAt: Date): string {
-    assertIssuable(scope, userId, issuedAt);
-    const body = Buffer.from(
-      JSON.stringify({ s: scope, u: userId, t: issuedAt.getTime() }),
-      "utf8",
-    );
-    return `${body.toString("base64url")}.${sign(body)}`;
-  }
-
-  function verify(token: string, expected: SnapshotExpectation, now: Date): SnapshotTokenPayload {
-    if (typeof token !== "string" || token === "" || token.length > MAX_TOKEN_LENGTH) {
-      throw invalidSnapshot("length");
-    }
-    const segments = token.split(".");
-    const [bodySegment, signatureSegment] = segments;
-    if (segments.length !== 2 || bodySegment === undefined || signatureSegment === undefined) {
-      throw invalidSnapshot("segments");
-    }
-    const body = decodeSegment(bodySegment);
-    if (!BASE64URL_PATTERN.test(signatureSegment)) {
-      throw invalidSnapshot("signature-charset");
-    }
-    const expectedSignature = Buffer.from(sign(body), "utf8");
-    const actualSignature = Buffer.from(signatureSegment, "utf8");
-    if (
-      expectedSignature.length !== actualSignature.length ||
-      !timingSafeEqual(expectedSignature, actualSignature)
-    ) {
-      throw invalidSnapshot("signature-mismatch");
-    }
-
-    const payload = parsePayload(body.toString("utf8"));
-    if (payload.scope !== expected.scope) {
-      throw invalidSnapshot("scope-mismatch");
-    }
-    if (payload.userId !== expected.userId) {
-      throw invalidSnapshot("user-mismatch");
-    }
-    const age = now.getTime() - payload.issuedAt;
-    if (age > SNAPSHOT_TOKEN_TTL_MS) {
-      throw invalidSnapshot("expired");
-    }
-    if (age < -CLOCK_SKEW_MS) {
-      throw invalidSnapshot("issued-in-future");
-    }
-    return payload;
-  }
-
-  return { issue, verify };
+  return {
+    issue: (scope, userId, issuedAt) => issueSnapshotToken(secret, scope, userId, issuedAt),
+    verify: (token, expected, now) => parseAndVerifySnapshot(secret, token, expected, now),
+  };
 }

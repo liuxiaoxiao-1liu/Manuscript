@@ -7,9 +7,11 @@ import type { OutboxDelivery } from "./outbox";
 import { dispatchOutboxOnce } from "./outbox";
 import {
   computeMergeIdempotencyCutoff,
+  computeOutboxCutoffs,
   DEFAULT_MAINTENANCE_INTERVAL_MS,
   isMaintenanceDue,
   purgeExpiredMergeIdempotency,
+  purgeExpiredOutbox,
 } from "./maintenance";
 
 if (existsSync(".env")) {
@@ -79,11 +81,13 @@ async function runDispatchRound(): Promise<void> {
 
 async function runMaintenanceRound(): Promise<void> {
   try {
-    const purgeBefore = computeMergeIdempotencyCutoff(new Date());
+    const now = new Date();
+    const purgeBefore = computeMergeIdempotencyCutoff(now);
     await purgeExpiredMergeIdempotency({ db, logger }, purgeBefore);
+    await purgeExpiredOutbox({ db, logger }, computeOutboxCutoffs(now));
   } catch (error) {
     // 07 §4：保留原始 cause 上抛到日志，不把清理失败吞成静默成功。
-    logger.error("merge_idempotency 过期记录清理失败", {
+    logger.error("维护任务清理失败", {
       error: error instanceof Error ? error.message : String(error),
       cause: error instanceof Error ? error.cause : undefined,
     });

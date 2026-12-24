@@ -152,9 +152,8 @@ const mergeApproved = (input: MergeInput, isSelfReview: boolean): MergeDecision 
   };
 };
 
-export const planMerge = (input: MergeInput): MergeDecision => {
+function checkMergeAccess(input: MergeInput): MergeDecision | null {
   const { project, mr, actor } = input;
-
   // 权限前置：不可见 404，可见但非主编 403（01 §8），归档 410（02 §8）。
   const access = decideResourceAccess({ project, actor, resource: "mr_detail", mr });
   if (!access.visible) {
@@ -166,12 +165,15 @@ export const planMerge = (input: MergeInput): MergeDecision => {
   if (!effectiveRoles(project, actor.userId).includes(Role.Owner)) {
     return rejected("permission", ErrorCodes.Forbidden, null);
   }
+  return null;
+}
 
+function checkReplayAndState(input: MergeInput): MergeDecision | null {
+  const { mr } = input;
   // ① 幂等记录命中：原样返回首次结果。
   if (input.replay !== null && input.replay.clientRequestId === input.clientRequestId) {
     return { outcome: "replayed", step: "idempotency", result: input.replay.result };
   }
-
   // ② 复检 MR 状态。
   if (mr.status === Status.Merged) {
     const result = resultFromSnapshot(mr);
@@ -179,35 +181,31 @@ export const planMerge = (input: MergeInput): MergeDecision => {
       ? rejected("state", ErrorCodes.InvalidTransition, null)
       : { outcome: "replayed", step: "state", result };
   }
-  if (mr.status === Status.Closed) {
+  if (
+    mr.status === Status.Closed ||
+    (mr.status !== Status.ApprovedPendingMerge && mr.status !== Status.ApprovedSelf) ||
+    mr.approvedBaseToken === null
+  ) {
     return rejected("state", ErrorCodes.InvalidTransition, null);
   }
-  if (mr.status !== Status.ApprovedPendingMerge && mr.status !== Status.ApprovedSelf) {
-    return rejected("state", ErrorCodes.InvalidTransition, null);
-  }
-  // 02 §2.1.7 / §5 ②：空锚点不得进入冲突计算或锚点刷新分支，T10 / T11 一律拒绝。
-  if (mr.approvedBaseToken === null) {
-    return rejected("state", ErrorCodes.InvalidTransition, null);
-  }
-
-  const isSelfReview = mr.status === Status.ApprovedSelf;
-  if (isSelfReview && !hasSelfReviewEligibility(project, mr)) {
-    const roundNumber = mr.roundNumber + 1;
+  if (mr.status === Status.ApprovedSelf && !hasSelfReviewEligibility(input.project, mr)) {
     return rejected("state", ErrorCodes.SelfReviewNoLongerValid, {
       transition: "T16a",
       status: Status.PendingAssignment,
-      roundNumber,
+      roundNumber: mr.roundNumber + 1,
       approvedBaseToken: null,
       wasSelfReview: true,
       notifications: selfReviewNotifications(input),
     });
   }
+  return null;
+}
 
-  // ③ 主干行锁：冲突基准是 MR 上的 approved_base_token，不是客户端 token。
+function resolveMergeAnchor(input: MergeInput): MergeDecision | null {
+  const { project, mr } = input;
   if (input.expectedMainRevisionToken === null) {
     return rejected("anchor", ErrorCodes.MissingRevision, null);
   }
-
   if (mr.approvedBaseToken === null || mr.approvedBaseToken !== input.main.token) {
     const intersection = paragraphIntersection(
       input.conflict.mainChangedParagraphIds,
@@ -221,13 +219,12 @@ export const planMerge = (input: MergeInput): MergeDecision => {
         approvedBaseToken: mr.approvedBaseToken,
         wasSelfReview: mr.wasSelfReview,
         notifications: buildNotificationPlans(Event.ConflictDetected, {
-          project: input.project,
+          project,
           mr,
           actor: input.actor,
         }),
       });
     }
-    // 无交集：只刷新锚点，返回 main_advanced 并附新 token（调用方填充 error 字段）。
     return rejected("anchor", ErrorCodes.MainAdvanced, {
       transition: "T8",
       status: mr.status,
@@ -237,12 +234,26 @@ export const planMerge = (input: MergeInput): MergeDecision => {
       notifications: [],
     });
   }
-
   // 客户端 token 只做乐观锁；不匹配时不重算冲突（主干自通过后未变）。
   if (input.expectedMainRevisionToken !== input.main.token) {
     return rejected("anchor", ErrorCodes.MainAdvanced, null);
   }
+  return null;
+}
 
+export const planMerge = (input: MergeInput): MergeDecision => {
+  const accessFailure = checkMergeAccess(input);
+  if (accessFailure !== null) {
+    return accessFailure;
+  }
+  const stateFailure = checkReplayAndState(input);
+  if (stateFailure !== null) {
+    return stateFailure;
+  }
+  const anchorFailure = resolveMergeAnchor(input);
+  if (anchorFailure !== null) {
+    return anchorFailure;
+  }
   // ④ 条件 UPDATE 影响 0 行：回 ②，最多重试一次。
   if (input.conditionalUpdateAffectedRows === 0) {
     if (input.attempt < MAX_MERGE_RETRIES) {
@@ -250,6 +261,5 @@ export const planMerge = (input: MergeInput): MergeDecision => {
     }
     return rejected("conditional_update", ErrorCodes.InvalidTransition, null);
   }
-
-  return mergeApproved(input, isSelfReview);
+  return mergeApproved(input, input.mr.status === Status.ApprovedSelf);
 };

@@ -5,7 +5,7 @@
  */
 import { actorOf, decideResourceAccess, memberListScope } from "@server/domain";
 import { HttpBoundaryError, notVisible } from "@server/http";
-import { listActiveMemberRows } from "@server/repositories";
+import { listActiveMemberRowsWithNames } from "@server/repositories";
 
 import { resolveExecutor, type ReadServiceDeps } from "./deps";
 import type { ActiveMemberEntry, MemberListResult } from "./dto";
@@ -36,9 +36,11 @@ export async function listActiveMembers(
     throw notVisible();
   }
 
-  const rows = await listActiveMemberRows(executor, projectId);
+  const rows = await listActiveMemberRowsWithNames(executor, projectId);
+  const names = new Map(rows.map((row) => [row.userId, row.displayName]));
   const items: ActiveMemberEntry[] = toActiveMemberEntries(rows).map((entry) => ({
     user_id: entry.userId,
+    display_name: names.get(entry.userId) ?? "",
     roles: entry.roles,
     joined_at: entry.joinedAt.toISOString(),
   }));

@@ -119,8 +119,26 @@ interface ExitWriteInput {
   readonly tracker: LockTracker;
 }
 
-async function writeExit(input: ExitWriteInput): Promise<RemoveMemberResult> {
-  const { transaction, pointer, actorId, targetUserId, options, before } = input;
+async function loadExitState(
+  transaction: Transaction,
+  pointer: ProjectPointer,
+  targetUserId: string,
+  tracker: LockTracker,
+) {
+  const after = await loadSnapshot(transaction, pointer);
+  const archived = after.members.length === 0;
+  await archiveWhenEmpty(transaction, pointer.id, after.members.length, tracker);
+  const projectAfter = archived ? { ...after, archived: true } : after;
+  const mrs = await loadOpenMrSnapshots(transaction, pointer.id);
+  const branches = await listBranchesForOwner(transaction, {
+    projectId: pointer.id,
+    ownerId: targetUserId,
+  });
+  return { archived, projectAfter, mrs, branches };
+}
+
+async function removeMemberRows(input: ExitWriteInput): Promise<void> {
+  const { transaction, pointer, targetUserId } = input;
   const affected = await markMemberRemoved(
     transaction,
     { projectId: pointer.id, userId: targetUserId, removedAt: input.now },
@@ -136,23 +154,23 @@ async function writeExit(input: ExitWriteInput): Promise<RemoveMemberResult> {
     removedAt: input.now,
     createdAt: input.now,
   });
+}
 
+async function writeExit(input: ExitWriteInput): Promise<RemoveMemberResult> {
+  const { transaction, pointer, actorId, targetUserId, options, before } = input;
+  await removeMemberRows(input);
   // 01 §7：被移出者 / 退出者在同一事务内递增；响应返回操作者本人最新值。
   await incrementPermissionVersion(transaction, targetUserId);
   const operator = await findUserById(transaction, actorId);
   if (operator === null) {
     throw new HttpBoundaryError(ERROR_CODES.not_found);
   }
-
-  const after = await loadSnapshot(transaction, pointer);
-  const archived = after.members.length === 0;
-  await archiveWhenEmpty(transaction, pointer.id, after.members.length, input.tracker);
-  const projectAfter = archived ? { ...after, archived: true } : after;
-  const mrs = await loadOpenMrSnapshots(transaction, pointer.id);
-  const branches = await listBranchesForOwner(transaction, {
-    projectId: pointer.id,
-    ownerId: targetUserId,
-  });
+  const { archived, projectAfter, mrs, branches } = await loadExitState(
+    transaction,
+    pointer,
+    targetUserId,
+    input.tracker,
+  );
   const change = { kind: options.kind, userId: targetUserId } as const;
   const persisted = await persistMembershipSequence({
     transaction,
@@ -175,7 +193,6 @@ async function writeExit(input: ExitWriteInput): Promise<RemoveMemberResult> {
     outboxResourceType: "project",
     outboxResourceId: pointer.id,
   });
-
   return {
     replayed: false,
     projectId: pointer.id,

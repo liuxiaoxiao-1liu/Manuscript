@@ -23,6 +23,11 @@ __pycache__/
 .venv/
 venv/
 
+# Playwright 产物
+test-results/
+playwright-report/
+blob-report/
+
 # 运行与临时产物
 *.log
 tmp/

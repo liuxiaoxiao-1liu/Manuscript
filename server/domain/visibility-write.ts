@@ -63,44 +63,29 @@ const ACTION_RESOURCE: Readonly<Record<WriteAction, ResourceKind>> = {
 const isOwnerActor = (project: ProjectSnapshot, actor: Actor): boolean =>
   effectiveRoles(project, actor.userId).includes(Role.Owner);
 
-/**
- * 05 §5.2 要求「作者调用成员管理、交接等一律 403」，因此成员类操作只校验
- * 「有效成员」而不复用只读成员列表的可见性；分支与 MR 级操作仍按资源归属返回 404。
- */
-export const decideWriteAccess = (req: WriteRequest): OperationDecision => {
+function decideMemberWrite(req: WriteRequest): OperationDecision | null {
   const { project, actor, action } = req;
-
   if (
-    action === "manage_members" ||
-    action === "transfer_ownership" ||
-    action === "revoke_invitation"
+    action !== "manage_members" &&
+    action !== "transfer_ownership" &&
+    action !== "revoke_invitation"
   ) {
-    if (!isActiveMember(project, actor.userId)) {
-      return denied(ErrorCodes.NotFound);
-    }
-    if (project.archived) {
-      return denied(ErrorCodes.ProjectArchived);
-    }
-    return isOwnerActor(project, actor) ? allowed() : denied(ErrorCodes.Forbidden);
+    return null;
   }
-
-  const access = decideResourceAccess({
-    project,
-    actor,
-    resource: ACTION_RESOURCE[action],
-    mr: req.mr ?? null,
-    branch: req.branch ?? null,
-    relatedMrs: req.relatedMrs ?? [],
-    comment: req.comment ?? null,
-  });
-  if (!access.visible) {
-    return denied(access.code);
+  if (!isActiveMember(project, actor.userId)) {
+    return denied(ErrorCodes.NotFound);
   }
+  if (project.archived) {
+    return denied(ErrorCodes.ProjectArchived);
+  }
+  return isOwnerActor(project, actor) ? allowed() : denied(ErrorCodes.Forbidden);
+}
 
+function decideResourceWrite(req: WriteRequest): OperationDecision {
+  const { project, actor, action } = req;
   const userId = actor.userId;
   const mr = req.mr ?? null;
   const branch = req.branch ?? null;
-
   switch (action) {
     case "edit_branch":
       // 01 §3 分支归属优先：写权限始终归分支所有者，主编对他人分支只读。
@@ -136,6 +121,27 @@ export const decideWriteAccess = (req: WriteRequest): OperationDecision => {
     default:
       return denied(ErrorCodes.Forbidden);
   }
+}
+
+/**
+ * 05 §5.2 要求「作者调用成员管理、交接等一律 403」，因此成员类操作只校验
+ * 「有效成员」而不复用只读成员列表的可见性；分支与 MR 级操作仍按资源归属返回 404。
+ */
+export const decideWriteAccess = (req: WriteRequest): OperationDecision => {
+  const memberDecision = decideMemberWrite(req);
+  if (memberDecision !== null) {
+    return memberDecision;
+  }
+  const access = decideResourceAccess({
+    project: req.project,
+    actor: req.actor,
+    resource: ACTION_RESOURCE[req.action],
+    mr: req.mr ?? null,
+    branch: req.branch ?? null,
+    relatedMrs: req.relatedMrs ?? [],
+    comment: req.comment ?? null,
+  });
+  return access.visible ? decideResourceWrite(req) : denied(access.code);
 };
 
 /** 单人项目自审资格（01 §3 单人特例 + 不变量 2），供转移与合并共用。 */

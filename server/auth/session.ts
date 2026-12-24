@@ -8,7 +8,7 @@ import {
   type SessionRow,
 } from "../repositories/sessions";
 import type { AuthContext } from "./context";
-import { createCsrfToken } from "./csrf";
+import { deriveCsrfToken } from "./csrf";
 import { UNAUTHENTICATED } from "./error-codes";
 import { authFailure, authSuccess, type AuthOutcome } from "./outcome";
 import { generateTokenWithDigest, sha256Hex } from "./tokens";
@@ -70,7 +70,7 @@ export async function insertIssuedSession(
   const issuedAt = ctx.clock();
   const expiresAt = new Date(issuedAt.getTime() + ctx.config.session.absoluteTtlMs);
   const sessionToken = generateTokenWithDigest();
-  const csrfToken = createCsrfToken();
+  const csrfToken = deriveCsrfToken(ctx.config.csrfSecret, sessionToken.token);
   const row = await insertSession(transaction, {
     id: randomUUID(),
     userId,

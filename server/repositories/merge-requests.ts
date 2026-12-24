@@ -2,16 +2,9 @@ import { and, asc, count, eq, inArray, notInArray } from "drizzle-orm";
 
 import type { CloseReason, MrStatus } from "../../contracts/enums";
 import { mergeRequests } from "../../db/schema";
-import {
-  APPROVED_CONFLICTED,
-  APPROVED_PENDING_MERGE,
-  INVALID_TRANSITION,
-  TERMINAL_STATUSES,
-} from "./contract-bindings";
+import { TERMINAL_STATUSES } from "./contract-bindings";
 import type { Executor, Transaction } from "./db-types";
 import type { LockTracker } from "./lock-order";
-import type { RepoOutcome } from "./outcomes";
-import { repoFailure, repoSuccess } from "./outcomes";
 
 // 07 §8.2：禁止 SELECT *；列白名单显式列出，字段集合由 02 §2 的 mr 表定义。
 const mrColumns = {
@@ -277,56 +270,4 @@ export async function listMrsInStatuses(
       ),
     )
     .orderBy(asc(mergeRequests.createdAt), asc(mergeRequests.id));
-}
-
-// ---- 协作者与轮次分别在 mr-collaborators.ts / mr-rounds.ts ----
-
-export interface ApprovedBaseReconciliation {
-  readonly status: MrStatus;
-  readonly approvedBaseToken: string | null;
-  readonly conflict: boolean;
-}
-
-export interface ReconcileApprovedBaseInput {
-  readonly mrId: string;
-  readonly expectedRoundNumber: number;
-  readonly approvedBaseToken: string;
-  readonly currentMainRevisionToken: string;
-  readonly hasIntersection: boolean;
-}
-
-// 02 §3 T8 / 02 §5 ③：主干推进后对「已通过待合并」的二选一落库。
-// 有段落交集 → 迁 approved_conflicted；无交集 → 只刷锚点，状态与轮次都不动。
-// 交集本身来自内容模块，仓储只按传入布尔值写，避免把冲突判定塞进数据层。
-export async function reconcileApprovedBase(
-  transaction: Transaction,
-  input: ReconcileApprovedBaseInput,
-): Promise<RepoOutcome<ApprovedBaseReconciliation>> {
-  const patch: MrPatch = input.hasIntersection
-    ? { status: APPROVED_CONFLICTED, updatedAt: new Date() }
-    : { approvedBaseToken: input.currentMainRevisionToken, updatedAt: new Date() };
-  const rows = await transaction
-    .update(mergeRequests)
-    .set(patch)
-    .where(
-      and(
-        eq(mergeRequests.id, input.mrId),
-        eq(mergeRequests.status, APPROVED_PENDING_MERGE),
-        eq(mergeRequests.roundNumber, input.expectedRoundNumber),
-        eq(mergeRequests.approvedBaseToken, input.approvedBaseToken),
-      ),
-    )
-    .returning({
-      status: mergeRequests.status,
-      approvedBaseToken: mergeRequests.approvedBaseToken,
-    });
-  const row = rows[0];
-  if (row === undefined) {
-    return repoFailure(INVALID_TRANSITION);
-  }
-  return repoSuccess({
-    status: row.status,
-    approvedBaseToken: row.approvedBaseToken,
-    conflict: input.hasIntersection,
-  });
 }

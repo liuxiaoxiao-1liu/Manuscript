@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { Card } from "../../shared/ui/card";
 import { PageShell } from "../ui/blocks";

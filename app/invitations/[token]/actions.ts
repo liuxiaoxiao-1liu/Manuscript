@@ -14,7 +14,9 @@ export async function acceptInvitation(token: string): Promise<void> {
   const invitationPath = `/invitations/${encodeURIComponent(token)}`;
 
   try {
-    await serverApiFetch(`/api/invitations/${encodeURIComponent(token)}/accept`, { method: "POST" });
+    await serverApiFetch(`/api/invitations/${encodeURIComponent(token)}/accept`, {
+      method: "POST",
+    });
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     const failure = classifyExchangeFailure(error.code);

@@ -44,7 +44,7 @@ export function useSession(): SessionState {
   }, [generation]);
 
   const refresh = useCallback(() => {
-    setStatus("loading");
+    // 已有会话结果时静默重取，不再切回 loading 导致导航项整体闪烁消失。
     setGeneration((value) => value + 1);
   }, []);
 

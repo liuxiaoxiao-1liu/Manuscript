@@ -1,6 +1,7 @@
 /**
  * 写路由集成测试共享装配（07 §10：真实库、唯一前缀造数、用例内清理）。
  */
+import { silentLogger } from "../../support/silent-logger";
 import { expect } from "vitest";
 
 process.env.CURSOR_SECRET ??= "integration-cursor-secret-at-least-32-characters";
@@ -20,13 +21,6 @@ import type { Database } from "@server/repositories";
 
 import { setAuthRuntime } from "../../../app/api/_lib/auth-runtime";
 import { cleanupCommandPrefix } from "../commands-membership/support/fixtures";
-
-const silentLogger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 
 export interface AuthHeaders {
   readonly cookie: string;

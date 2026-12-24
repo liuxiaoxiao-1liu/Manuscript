@@ -1,5 +1,3 @@
-"use client";
-
 import type { ThreadStatus } from "@contracts/enums";
 
 import { threadActionLabel, type CommentThread } from "../../../../../features/comments/model";

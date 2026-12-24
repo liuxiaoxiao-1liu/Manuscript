@@ -14,6 +14,8 @@
 
 核心原则：**前端不推测权限。** 服务端返回 404 就是「资源不存在」，不允许前端根据角色自行改文案或做不同的空态。
 
+服务端渲染取数（`app/features/http/read.ts` 的 `serverApiFetch`）用当前请求的同源地址回环调用 HTTP 接口并透传 Cookie；Host 必须通过合法主机名/IP + 可选端口的字符白名单校验，非法或缺失时回落本机默认地址，禁止把任意 Host 拼进目标 URL（防止 Host 头注入与把 Cookie 导向外部地址）。
+
 ## 2. 状态 × 身份 → 界面落点
 
 每个格子标的是「该身份在该状态下能看到的入口」。没有列出的入口就是不显示。
@@ -91,6 +93,7 @@
 ### 4.2 全局导航与入口显隐
 
 - 全局导航只依据会话状态与路径前缀，不读取任何项目角色：已登录且非公开页（路径不以 `/p` 开头）显示「我的项目」「工作台」「邀请」「通知」；未登录显示「登录」「注册」；已登录显示显示名与「登出」。
+- 会话刷新只在登录 / 注册 / 登出等会话变化事件或显式触发时静默重取（不切回 loading、不随每次路由切换重置）；会话查询失败时在导航区原位展示带 requestId 的错误提示，不静默当成已登录或未登录。
 - 公开页 `/p/[slug]` 保留站点标识与会话入口，不显示任何站内工作区内部入口（我的项目、工作台、邀请、通知）。
 - 我的项目页 `/my-projects` 固定提供「创建项目」（`/projects/new`）与「收到的邀请」（`/invitations`）两个入口。
 - 项目概览页入口只按本次响应字段渲染：有效成员显示「合并请求」「分支」「退出项目」；角色含 `OWNER` 显示「成员列表」「项目设置」；角色含 `OWNER` 或 `AUTHOR` 显示「新建分支」；所有人显示「公开页」。
@@ -112,7 +115,7 @@
 - 页大小缺省 20、上限 100（见 [02-backend.md](./02-backend.md) §10），不要请求更大值，也不要在前端写死页大小假设。
 - 游标不要在前端解析或拼接。
 - 字段键集以 [02-backend.md](./02-backend.md) §11.1 的 DTO 清单为单一事实源，`app/shared/api/types.ts` 只做同名映射，不新增或改名。
-- 成员列表没有列表信封，只有 `items`（`user_id`、`roles`、`joined_at`）与 `total`；条目**不含 `display_name`**，不要从会话或缓存补猜。
+- 成员列表没有列表信封，只有 `items`（`user_id`、`display_name`、`roles`、`joined_at`）与 `total`；展示成员时优先显示服务端返回的 `display_name`，`user_id` 只用于操作参数与键，不从会话或缓存补猜其他字段。
 - 我的项目条目键集为 `project_id`、`slug`、`name`、`roles`、`archived`、`read_only`；对外寻址用 `slug`，`project_id` 只用于键与请求参数。
 - 评论列表同样使用列表信封（`items`、`total`、`next_cursor`、`snapshot_token`），请求参数 `scope=latest|all` 语义见 §8。
 - 项目内搜索：调用 `GET /api/projects/[slug]/search`，查询参数仅接受 `q`、`cursor`、`snapshot_token`、`page_size`（未知键或重复键按 400 `invalid_request`）；`q` 去首尾空白后 1–100 字符；响应为列表信封，条目键集见 [02-backend.md](./02-backend.md) §11.1 的 `ProjectSearchItem`（主干段落 / 分支段落 / 评论三类形状），`snippet` ≤ 200 字符。
@@ -141,6 +144,7 @@
 - 结果按三类渲染并显示来源标签：主干段落（`kind=paragraph, source=main`）标签「主干段落」、分支段落（`kind=paragraph, source=branch`）标签「分支段落」、评论（`kind=comment`）标签「评论」；`snippet` 按纯文本原样渲染（≤ 200 字符），不解析 HTML。
 - 结果链接落点：主干段 → `/p/[slug]`；分支段 → `/projects/[slug]/branches/[branchId]`；评论 → `/projects/[slug]/mrs/[mrId]`；路径段一律 URL 编码。
 - 搜索无结果显示「未找到匹配结果」；未登录与不可见均 404 落统一资源不存在页（01-common §8），410 `project_archived` 原位只读提示，400 `invalid_request` / `page_size_exceeded` / `invalid_cursor` 按 §11 处理。
+- 搜索关键词同步到当前 URL 的 `q` 查询参数（`history.replaceState`，不触发整页导航）；刷新或带 `?q=` 进入时自动回填并执行一次查询。结果链接带定位锚点：评论 `#comment-<comment_id>`、分支段落 `#paragraph-<paragraph_id>`、主干段落 `#paragraph-<paragraph_id>`。
 
 ### 5.4 分支列表、项目设置、新建合并请求与轮次对比
 
@@ -197,7 +201,7 @@
 - `voided` 表示该评论所属轮次是否已作废（`mr_round.voided_at` 非空），只用于标注，不是评论自身状态。
 - 评论列表使用标准列表信封分页（`items`、`total`、`next_cursor`、`snapshot_token`），翻页规则见 §5；切换 `scope` 视为一次新的列表查询，不携带旧 `snapshot_token`。
 - 对外只展示 `round_number`、`created_at`、`voided`，不展示内部版本值；字段键集以 [02-backend.md](./02-backend.md) §11.1 与服务层投影为单一事实源，前端不补造内部编号。
-- 评论与讨论串区块落在 MR 详情页 `/projects/[slug]/mrs/[mrId]`；轮次开关默认 `latest`，切换 `scope` 视为一次新的列表查询，丢弃旧分页游标与 `snapshot_token` 后从第一页重新拉取。
+- 评论与讨论串区块落在 MR 详情页 `/projects/[slug]/mrs/[mrId]`；MR 详情 RSC 并行预取首批评论（`scope=latest`）作为初始 props，避免首屏只剩加载态再发客户端请求；轮次开关默认 `latest`，切换 `scope` 视为一次新的列表查询，丢弃旧分页游标与 `snapshot_token` 后从第一页重新拉取，在途翻页响应在切换 scope / 卸载后必须丢弃（竞态保护）。
 - 评论按 `thread_id` 分组：有 `thread_id` 的归入「讨论串」并按最早评论排序，无 `thread_id` 的为一般评论；每条评论展示轮次徽章「第 N 轮」、UTC 时间与正文纯文本，`voided` 为真时标注「已作废」。
 - 发表评论表单包含必填「评论正文」与可选「段落 ID」「讨论串 ID」；填 `thread_id` 必须同时填 `paragraph_id`，否则原位提示「填写讨论串 ID 时需同时填写段落 ID」；空正文提示「请填写评论正文」。提交成功后重新从第一页拉取当前 `scope` 的评论。
 - 讨论串状态切换入口仅发起人、被指派审稿人、主编可见；协作者不可切换讨论串状态（切换入口不显示，直接调用由服务端按 403 `forbidden` 拒绝，见 [02-backend.md](./02-backend.md) §11、[04-uiux.md](./04-uiux.md) §2.5）。切换按钮文案为「标记已解决」/「重新打开」；写失败除 401 跳登录外，其余（含 403 / 404 / 410）在讨论串原位提示，不跳统一 404 页。
@@ -207,7 +211,7 @@
 
 - 入口在 MR 详情「状态条」，仅发起人可见，仅非终态可用。
 - 候选只能选同项目有效作者，且不能是发起人、当前审稿人、持 OWNER 的成员。
-- 协作者候选来自有效成员列表（字段键集见 [02-backend.md](./02-backend.md) §11.1：只有 `user_id`、`roles`、`joined_at`，**没有 `display_name`**）。
+- 协作者候选来自有效成员列表（字段键集见 [02-backend.md](./02-backend.md) §11.1：`user_id`、`display_name`、`roles`、`joined_at`），候选展示使用 `display_name`，提交仍使用 `user_id`。
 - 上限 3 人，达到上限后按钮置灰并提示。
 - 移除协作者需二次确认。
 
@@ -259,6 +263,8 @@
 认证类提示（登录失败、邮箱不可用、限流、会话失效）的措辞以 [04-uiux.md](./04-uiux.md) §3.4 为准；前端不得自行区分账号是否存在，也不得把 `invalid_credentials` 与 `invalid_request` 合并成一个模糊提示——表单层仍需让用户知道是「凭证错」还是「字段不合规」。
 
 写请求统一从会话中取 `X-CSRF-Token` 并随请求头发送；不在 `localStorage`、URL 或日志里保存会话令牌与 CSRF 令牌。
+
+写链路统一约束：所有写请求（MR 动作、评论、讨论串、项目 / 分支 / 成员表单）走同一个 `sendWriteRequest`（CSRF 注入、403 重取会话令牌重试一次、`permission_version` 追踪），不在页面内直连 `apiFetch`；提交用同步 ref 锁防止同一渲染帧双击穿透；合并幂等键在一次合并意图内保持稳定（失败重试不换新 `client_request_id`），成功后重置；二次确认条统一为带 `aria-modal`、自动聚焦确认按钮、Esc 取消、关闭归还焦点的共享组件；登录后回跳 `next` 只接受白名单页面前缀（`/my-projects`、`/notifications`、`/workbench`、`/invitations`、`/projects`、`/p`），拒绝 `/login`、`/register`、`/api/...` 造成循环或非页面路径；`apiFetch` 默认 15 秒超时并响应外部 `AbortSignal`；应用根提供 `app/error.tsx` 错误边界兜底渲染异常（含重试按钮，不向界面展示堆栈）。
 
 错误信封中的 `error.status` 为可选字段，仅 `invalid_transition` 允许携带；已实现：MR 状态机触发时携带当前 MR 状态，非 MR 场景不携带（见 [02-backend.md](./02-backend.md) §11.1）。前端不得依赖该字段渲染状态，只按 `error.code` 处理。
 

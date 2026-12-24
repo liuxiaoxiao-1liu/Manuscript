@@ -30,6 +30,32 @@ function toCursor(payload: CursorPayload): CursorPayload {
   return { sortKey: requireStringSortKey(payload), id: payload.id };
 }
 
+async function authorizeMrList(
+  executor: ReturnType<typeof resolveExecutor>,
+  actorId: string | null,
+  projectId: string,
+) {
+  const project = await loadProjectById(executor, projectId);
+  if (project === null) {
+    throw notVisible();
+  }
+  const actor = actorOf(actorId);
+  const access = decideResourceAccess({
+    project: project.snapshot,
+    actor,
+    resource: "mr_list",
+  });
+  if (!access.visible) {
+    throw new HttpBoundaryError(access.code);
+  }
+  const scope = mrVisibilityScope(project.snapshot, actor);
+  // 矩阵已挡住未登录与非成员，这里再挡一次是因为作用域需要 userId 才能下推。
+  if (scope.kind === "none" || actorId === null) {
+    throw notVisible();
+  }
+  return { project, actorId, scope };
+}
+
 export async function listMergeRequests(
   actorId: string | null,
   projectId: string,
@@ -37,50 +63,31 @@ export async function listMergeRequests(
   deps: ReadServiceDeps = {},
 ): Promise<MergeRequestListResult> {
   const executor = resolveExecutor(deps);
-  const now = resolveNow(deps);
   const secret = resolveSecret(deps);
-
-  const project = await loadProjectById(executor, projectId);
-  if (project === null) {
-    throw notVisible();
-  }
-
-  const actor = actorOf(actorId);
-  const decision = decideResourceAccess({
-    project: project.snapshot,
-    actor,
-    resource: "mr_list",
-  });
-  if (!decision.visible) {
-    throw new HttpBoundaryError(decision.code);
-  }
-
-  const scope = mrVisibilityScope(project.snapshot, actor);
-  // 矩阵已挡住未登录与非成员，这里再挡一次是因为作用域需要 userId 才能下推。
-  if (scope.kind === "none" || actorId === null) {
-    throw notVisible();
-  }
-
+  const {
+    project,
+    actorId: authorizedActorId,
+    scope,
+  } = await authorizeMrList(executor, actorId, projectId);
   const page = resolvePageQuery(query, {
     scope: `mr_list:${projectId}`,
-    userId: actorId,
+    userId: authorizedActorId,
     secret,
-    now,
+    now: resolveNow(deps),
   });
   const cursor = page.cursor === null ? null : toCursor(page.cursor);
-
   const [result, total] = await Promise.all([
     listVisibleMergeRequestPage(executor, { projectId, scope, cursor, limit: page.pageSize }),
     countVisibleMergeRequests(executor, { projectId, scope }),
   ]);
-
   const snapshots = await toMrSnapshots(executor, result.rows);
-  const items = snapshots.map((mr) => toMergeRequestListItem(mr, project.snapshot, actorId));
+  const items = snapshots.map((mr) =>
+    toMergeRequestListItem(mr, project.snapshot, authorizedActorId),
+  );
   const lastRow = result.rows.at(-1);
   const nextCursor =
     result.hasMore && lastRow !== undefined
       ? createCursorCodec(secret).encode({ sortKey: lastRow.sortKey, id: lastRow.id })
       : null;
-
   return createListEnvelope({ items, total, nextCursor, snapshotToken: page.snapshotToken });
 }

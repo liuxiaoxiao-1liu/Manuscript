@@ -1,4 +1,4 @@
-FROM node:22-alpine AS base
+FROM node:20-alpine AS base
 ARG NPM_REGISTRY=https://registry.npmjs.org
 ENV NEXT_TELEMETRY_DISABLED=1 \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
@@ -19,7 +19,7 @@ COPY . .
 RUN pnpm build
 
 # app 只带 Next standalone 产物：构建一次、依赖最小化，避免把 devDependencies 带进运行镜像（07 §12）。
-FROM node:22-alpine AS app
+FROM node:20-alpine AS app
 WORKDIR /app
 ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
@@ -27,16 +27,17 @@ ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+COPY --from=builder --chown=node:node /app/public ./public
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]
 
 # worker 直接用 node 跑 tsx：运行期不依赖 pnpm/corepack，且进程能直接收到 SIGTERM（07 §5）。
-FROM node:22-alpine AS worker
+FROM node:20-alpine AS worker
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
-COPY --chown=node:node package.json tsconfig.json ./
+COPY --chown=node:node package.json tsconfig.json drizzle.config.ts ./
 COPY --chown=node:node contracts ./contracts
 COPY --chown=node:node db ./db
 COPY --chown=node:node server ./server

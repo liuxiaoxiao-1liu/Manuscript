@@ -16,11 +16,7 @@ import type { CursorPayload } from "@server/http";
 import { resolveExecutor, resolveNow, resolveSecret, type ReadServiceDeps } from "./deps";
 import type { NotificationEntry, NotificationListResult } from "./dto";
 import { requireStringSortKey, resolvePageQuery, type PageQuery } from "./list-query";
-import {
-  countVisibleNotifications,
-  countVisibleUnreadNotifications,
-  listVisibleNotificationPage,
-} from "./notification-page";
+import { countVisibleNotificationStats, listVisibleNotificationPage } from "./notification-page";
 
 /** 跨项目视图：scope 不绑定项目，因为通知列表天然跨项目；userId 仍绑定身份。 */
 const NOTIFICATION_SCOPE = "notifications";
@@ -76,10 +72,9 @@ export async function listNotifications(
   });
   const cursor = page.cursor === null ? null : toCursor(page.cursor);
 
-  const [result, total, unreadCount] = await Promise.all([
+  const [result, stats] = await Promise.all([
     listVisibleNotificationPage(executor, { userId, now, cursor, limit: page.pageSize }),
-    countVisibleNotifications(executor, { userId, now }),
-    countVisibleUnreadNotifications(executor, { userId, now }),
+    countVisibleNotificationStats(executor, { userId, now }),
   ]);
 
   const items = result.rows.map(toEntry);
@@ -90,7 +85,12 @@ export async function listNotifications(
       : null;
 
   return {
-    ...createListEnvelope({ items, total, nextCursor, snapshotToken: page.snapshotToken }),
-    unread_count: unreadCount,
+    ...createListEnvelope({
+      items,
+      total: stats.total,
+      nextCursor,
+      snapshotToken: page.snapshotToken,
+    }),
+    unread_count: stats.unreadCount,
   };
 }

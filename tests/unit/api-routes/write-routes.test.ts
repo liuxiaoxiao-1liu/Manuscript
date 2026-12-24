@@ -12,17 +12,11 @@ import { DELETE as revokeInvitationRoute } from "../../../app/api/projects/[slug
 import { DELETE as removeMemberRoute } from "../../../app/api/projects/[slug]/members/[userId]/route";
 import { POST as transferOwnershipRoute } from "../../../app/api/projects/[slug]/ownership-transfer/route";
 import { POST as leaveProjectRoute } from "../../../app/api/projects/[slug]/leave/route";
+import { silentLogger } from "../../support/silent-logger";
 
 const [OWNER, AUTHOR] = PROJECT_ROLE;
 const FUTURE = new Date("2099-01-01T00:00:00.000Z");
 const SESSION_TOKEN = "unit-write-session-token";
-
-const silentLogger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 
 interface SessionFixture {
   readonly cookie: string;

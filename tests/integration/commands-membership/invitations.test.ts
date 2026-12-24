@@ -56,6 +56,7 @@ async function rejection(run: () => Promise<unknown>): Promise<Rejection> {
 
 suite("邀请创建、撤销与兑换", () => {
   const prefixes: string[] = [];
+  let autoOpSeq = 0;
   let handle: DatabaseHandle | undefined;
 
   function database(): DatabaseHandle {
@@ -92,8 +93,7 @@ suite("邀请创建、撤销与兑换", () => {
         identityType: overrides.identityType ?? "email",
         normalizedValue: overrides.normalizedValue ?? `${fixture.authorId}@example.test`,
         expiresInHours: overrides.expiresInHours ?? 24,
-        opId:
-          overrides.opId ?? `${fixture.prefix}-op-create-${Math.random().toString(36).slice(2)}`,
+        opId: overrides.opId ?? `${fixture.prefix}-op-create-${String((autoOpSeq += 1))}`,
       },
       { db: database().db, now: atSeconds(100) },
     );

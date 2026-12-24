@@ -4,19 +4,14 @@
  * T7 / T8 的冲突复算必须在主干行锁内完成（02 §3、§5、§2.1.7）；
  * 锁序固定为 项目行 → MR 行 → 主干行（02 §5）。
  */
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne } from "drizzle-orm";
 
 import { mergeRequests } from "@db/schema";
 import type { ErrorCode } from "@contracts/enums";
 import { actorOf, evaluateTransition, ErrorCodes, Status } from "@server/domain";
 import type { NextMrState, ProjectSnapshot } from "@server/domain";
 import type { Executor, LockTracker, Transaction } from "@server/repositories";
-import {
-  createLockTracker,
-  getProjectById,
-  listMrsInStatuses,
-  lockMainHead,
-} from "@server/repositories";
+import { createLockTracker, getProjectById, lockMainHead } from "@server/repositories";
 
 import type { LockedMr } from "./context";
 import { lockMrSnapshot, lockProjectSnapshot } from "./context";
@@ -167,6 +162,8 @@ interface CandidateRef {
   readonly mrId: string;
 }
 
+const CANDIDATE_SCAN_LIMIT = 500;
+
 async function listCandidates(
   executor: Executor,
   projectId: string | null,
@@ -175,6 +172,7 @@ async function listCandidates(
   | { readonly ok: false; readonly code: ErrorCode }
 > {
   if (projectId === null) {
+    // 全库扫描路径仅供运维/测试兜底：限量 + 稳定排序，避免一次性把全部候选拉进内存。
     const rows = await executor
       .selectDistinct({ projectId: mergeRequests.projectId, id: mergeRequests.id })
       .from(mergeRequests)
@@ -183,7 +181,9 @@ async function listCandidates(
           eq(mergeRequests.status, Status.ApprovedPendingMerge),
           isNotNull(mergeRequests.approvedBaseToken),
         ),
-      );
+      )
+      .orderBy(asc(mergeRequests.id))
+      .limit(CANDIDATE_SCAN_LIMIT);
     return {
       ok: true,
       candidates: rows.map((row) => ({ projectId: row.projectId, mrId: row.id })),
@@ -193,18 +193,22 @@ async function listCandidates(
   if (project === null) {
     return { ok: false, code: ErrorCodes.NotFound };
   }
-  const rows = await listMrsInStatuses(executor, {
-    projectId,
-    statuses: [Status.ApprovedPendingMerge],
-  });
+  // 候选条件下推 SQL：只取锚点非空且落后于当前主干 token 的已通过待合并 MR。
+  const rows = await executor
+    .select({ id: mergeRequests.id })
+    .from(mergeRequests)
+    .where(
+      and(
+        eq(mergeRequests.projectId, projectId),
+        eq(mergeRequests.status, Status.ApprovedPendingMerge),
+        isNotNull(mergeRequests.approvedBaseToken),
+        ne(mergeRequests.approvedBaseToken, project.mainRevisionToken),
+      ),
+    )
+    .orderBy(asc(mergeRequests.id));
   return {
     ok: true,
-    candidates: rows
-      .filter(
-        (row) =>
-          row.approvedBaseToken !== null && row.approvedBaseToken !== project.mainRevisionToken,
-      )
-      .map((row) => ({ projectId, mrId: row.id })),
+    candidates: rows.map((row) => ({ projectId, mrId: row.id })),
   };
 }
 

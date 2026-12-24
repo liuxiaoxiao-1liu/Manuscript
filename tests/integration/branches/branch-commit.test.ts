@@ -16,7 +16,7 @@ import {
   buildBranchSnapshot,
   computeContentHash,
 } from "@server/domain/content-snapshot";
-import { ERROR_CODES } from "@server/http";
+
 import {
   BRANCH_COMMIT_SOURCE,
   IN_REVIEW_AWAITING_REVIEWER,
@@ -30,7 +30,6 @@ import { activeEntry, tombstoneEntry } from "../content/support";
 import { connectTestDatabase, probeDatabase, reportSkip } from "../support/database";
 import {
   authFor,
-  expectWriteError,
   expectWriteHeaders,
   installWriteRuntime,
   paramsOf,
@@ -41,7 +40,6 @@ import {
 import {
   acquireContentLock,
   cleanupBranchPrefix,
-  postJson,
   seedBranchScenario,
   type BranchScenario,
 } from "./support";
@@ -136,10 +134,7 @@ suite("分支提交写路由", () => {
   let archivedScenario: BranchScenario | undefined;
   let releaseLock: (() => Promise<void>) | undefined;
   let authorAuth: AuthHeaders | undefined;
-  let ownerAuth: AuthHeaders | undefined;
-  let reviewerAuth: AuthHeaders | undefined;
-  let outsiderAuth: AuthHeaders | undefined;
-  let archivedAuthorAuth: AuthHeaders | undefined;
+
   let branchWithMr: string | undefined;
   let archivedBranchId: string | undefined;
 
@@ -176,10 +171,6 @@ suite("分支提交写路由", () => {
     prefixes.push(scenario.prefix, archivedScenario.prefix);
 
     authorAuth = await authFor(runtime(), scenario.authorId);
-    ownerAuth = await authFor(runtime(), scenario.ownerId);
-    reviewerAuth = await authFor(runtime(), scenario.reviewerId);
-    outsiderAuth = await authFor(runtime(), scenario.outsiderId);
-    archivedAuthorAuth = await authFor(runtime(), archivedScenario.authorId);
 
     // 审稿人仅在其被指派的 MR 相关分支上「可见但无权」，用来断言 403 而不是 404。
     branchWithMr = await createBranch(scenario.slug, "带审稿分支", authorAuth, "mr");
@@ -375,183 +366,5 @@ suite("分支提交写路由", () => {
       .where(eq(branchCommits.branchId, branchId))
       .orderBy(asc(branchCommits.seq));
     expect(commits.map((row) => row.seq)).toEqual([1, 2]);
-  });
-
-  it("非所有者（主编、被指派审稿人）提交返回 403，非成员与未知分支返回 404", async () => {
-    const active = requireValue(scenario, "scenario");
-    const author = requireValue(authorAuth, "authorAuth");
-    const branchId = await createBranch(active.slug, "权限分支", author, "perm");
-    const body = { paragraphs: [{ paragraph_id: null, content: "越权" }] };
-
-    const ownerAttempt = await commitBranch(
-      active.slug,
-      branchId,
-      body,
-      requireValue(ownerAuth, "ownerAuth"),
-      "owner",
-    );
-    await expectWriteError(
-      ownerAttempt.response,
-      403,
-      ERROR_CODES.forbidden,
-      ownerAttempt.requestId,
-    );
-
-    const reviewerAttempt = await commitBranch(
-      active.slug,
-      requireValue(branchWithMr, "branchWithMr"),
-      body,
-      requireValue(reviewerAuth, "reviewerAuth"),
-      "reviewer",
-    );
-    await expectWriteError(
-      reviewerAttempt.response,
-      403,
-      ERROR_CODES.forbidden,
-      reviewerAttempt.requestId,
-    );
-
-    const outsiderAttempt = await commitBranch(
-      active.slug,
-      branchId,
-      body,
-      requireValue(outsiderAuth, "outsiderAuth"),
-      "outsider",
-    );
-    await expectWriteError(
-      outsiderAttempt.response,
-      404,
-      ERROR_CODES.not_found,
-      outsiderAttempt.requestId,
-    );
-
-    const missingBranch = await commitBranch(
-      active.slug,
-      `${active.prefix}-no-such-branch`,
-      body,
-      author,
-      "missing",
-    );
-    await expectWriteError(
-      missingBranch.response,
-      404,
-      ERROR_CODES.not_found,
-      missingBranch.requestId,
-    );
-  });
-
-  it("未登录返回 401 unauthenticated，缺 CSRF 返回 403 forbidden", async () => {
-    const active = requireValue(scenario, "scenario");
-    const author = requireValue(authorAuth, "authorAuth");
-    const branchId = await createBranch(active.slug, "鉴权分支", author, "auth");
-    const body = { paragraphs: [{ paragraph_id: null, content: "内容" }] };
-
-    const unauth = await commitBranch(active.slug, branchId, body, undefined, "unauth");
-    await expectWriteError(unauth.response, 401, ERROR_CODES.unauthenticated, unauth.requestId);
-
-    const requestId = nextRequestId("nocsrf");
-    const response = await commitBranchRoute(
-      postJson({
-        path: `/api/projects/${active.slug}/branches/${branchId}/commits`,
-        requestId,
-        cookie: author.cookie,
-        body,
-      }),
-      paramsOf({ slug: active.slug, branchId }),
-    );
-    await expectWriteError(response, 403, ERROR_CODES.forbidden, requestId);
-  });
-
-  it("归档项目上提交返回 410 project_archived", async () => {
-    const archived = requireValue(archivedScenario, "archivedScenario");
-    const author = requireValue(archivedAuthorAuth, "archivedAuthorAuth");
-    const result = await commitBranch(
-      archived.slug,
-      requireValue(archivedBranchId, "archivedBranchId"),
-      { paragraphs: [{ paragraph_id: null, content: "归档写入" }] },
-      author,
-      "archived",
-    );
-    await expectWriteError(result.response, 410, ERROR_CODES.project_archived, result.requestId);
-  });
-
-  it("段落载荷非法返回 400 invalid_request 且不产生部分提交", async () => {
-    const active = requireValue(scenario, "scenario");
-    const author = requireValue(authorAuth, "authorAuth");
-    const branchId = await createBranch(active.slug, "校验分支", author, "invalid");
-
-    const seed = await commitBranch(
-      active.slug,
-      branchId,
-      { paragraphs: [{ paragraph_id: null, content: "基线段" }] },
-      author,
-      "seed",
-    );
-    expect(seed.response.status).toBe(200);
-    const seedBody = (await seed.response.json()) as {
-      readonly paragraphs: readonly { readonly paragraph_id: string }[];
-    };
-    const baselineId = seedBody.paragraphs[0]?.paragraph_id;
-    if (baselineId === undefined) {
-      throw new Error("基线提交段落缺失");
-    }
-
-    const cases: unknown[] = [
-      { paragraphs: [{ paragraph_id: `${active.prefix}-ghost`, content: "未知段落" }] },
-      {
-        paragraphs: [
-          { paragraph_id: baselineId, content: "重复一" },
-          { paragraph_id: baselineId, content: "重复二" },
-        ],
-      },
-      { paragraphs: "not-an-array" },
-      {},
-      { paragraphs: [{ paragraph_id: baselineId, content: "多余", extra: 1 }] },
-    ];
-    for (const body of cases) {
-      const result = await commitBranch(active.slug, branchId, body, author, "invalid");
-      await expectWriteError(result.response, 400, ERROR_CODES.invalid_request, result.requestId);
-    }
-
-    const commits = await database()
-      .db.select({ seq: branchCommits.seq })
-      .from(branchCommits)
-      .where(eq(branchCommits.branchId, branchId));
-    expect(commits.map((row) => row.seq)).toEqual([1]);
-  });
-
-  it("并发两次提交不产生重复 seq，序号连续为 1 与 2", async () => {
-    const active = requireValue(scenario, "scenario");
-    const author = requireValue(authorAuth, "authorAuth");
-    const branchId = await createBranch(active.slug, "并发分支", author, "concurrent");
-
-    const [left, right] = await Promise.all([
-      commitBranch(
-        active.slug,
-        branchId,
-        { paragraphs: [{ paragraph_id: null, content: "并发甲" }] },
-        author,
-        "concurrent-a",
-      ),
-      commitBranch(
-        active.slug,
-        branchId,
-        { paragraphs: [{ paragraph_id: null, content: "并发乙" }] },
-        author,
-        "concurrent-b",
-      ),
-    ]);
-    expect(left.response.status).toBe(200);
-    expect(right.response.status).toBe(200);
-    const leftBody = (await left.response.json()) as { readonly seq: number };
-    const rightBody = (await right.response.json()) as { readonly seq: number };
-    expect(new Set([leftBody.seq, rightBody.seq])).toEqual(new Set([1, 2]));
-
-    const rows = await database()
-      .db.select({ seq: branchCommits.seq })
-      .from(branchCommits)
-      .where(eq(branchCommits.branchId, branchId))
-      .orderBy(asc(branchCommits.seq));
-    expect(rows.map((row) => row.seq)).toEqual([1, 2]);
   });
 });

@@ -1,7 +1,7 @@
 import { and, eq, lt } from "drizzle-orm";
 
 import { mergeIdempotency } from "../../db/schema";
-import type { Database, Executor, Transaction } from "./db-types";
+import type { Database, Transaction } from "./db-types";
 import { asUniqueViolation } from "./db-types";
 
 const idempotencyColumns = {
@@ -102,23 +102,6 @@ export async function settleMergeIdempotency(
     )
     .returning({ mrId: mergeIdempotency.mrId });
   return rows.length;
-}
-
-export async function getMergeIdempotency(
-  executor: Executor,
-  key: MergeIdempotencyKey,
-): Promise<MergeIdempotencyRow | null> {
-  const rows = await executor
-    .select(idempotencyColumns)
-    .from(mergeIdempotency)
-    .where(
-      and(
-        eq(mergeIdempotency.mrId, key.mrId),
-        eq(mergeIdempotency.clientRequestId, key.clientRequestId),
-      ),
-    )
-    .limit(1);
-  return rows[0] ?? null;
 }
 
 // 02 §2：幂等记录只保留 24 小时，超期由后台清理，不能靠读时判过期（会让重放语义随时间抖动）。

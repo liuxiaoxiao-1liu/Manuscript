@@ -1,6 +1,7 @@
 /**
  * 只读路由集成测试的共享装配（07 §10：真实库、唯一前缀造数、用例内清理）。
  */
+import { silentLogger } from "../../support/silent-logger";
 import { expect } from "vitest";
 
 import { like } from "drizzle-orm";
@@ -24,13 +25,6 @@ import {
 } from "../services/support/read-fixtures";
 
 export const MERGE_REQUEST_RESOURCE = "merge_request";
-
-const silentLogger = {
-  debug: () => undefined,
-  info: () => undefined,
-  warn: () => undefined,
-  error: () => undefined,
-};
 
 export function installReadRouteRuntime(db: Database): AuthContext {
   const config = createAuthConfig({ password: { memoryCost: 19_456, timeCost: 2 } });
@@ -92,7 +86,8 @@ export async function seedRouteNotifications(
   scenario: ScenarioIds,
   prefix: string,
 ): Promise<void> {
-  const now = Date.now();
+  // 固定时间戳避免通知排序与真实时钟耦合。
+  const now = new Date("2026-01-02T03:04:05.000Z").getTime();
   await seedNotificationRows(db, [
     {
       id: `${prefix}-rn-author-1`,

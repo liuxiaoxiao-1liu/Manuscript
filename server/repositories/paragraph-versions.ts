@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, or } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { SOURCE_TYPE } from "../../contracts/enums";
 import { paragraphVersions } from "../../db/schema";
@@ -91,6 +92,54 @@ export async function listBySource(
       ),
     )
     .orderBy(asc(paragraphVersions.position));
+}
+
+export interface SourceKey {
+  readonly sourceType: SourceType;
+  readonly sourceId: string;
+}
+
+/**
+ * 02 §2.1.7：一次取多份来源快照（base / current / head），避免按来源串行查询。
+ * 返回按 (sourceType, sourceId) 分组的行，组内按 position 升序。
+ */
+export async function listBySources(
+  executor: Executor,
+  projectId: string,
+  keys: readonly SourceKey[],
+): Promise<Map<string, ParagraphVersionRow[]>> {
+  const grouped = new Map<string, ParagraphVersionRow[]>();
+  const unique = new Map<string, SourceKey>();
+  for (const key of keys) {
+    unique.set(`${key.sourceType}\u0000${key.sourceId}`, key);
+  }
+  if (unique.size === 0) {
+    return grouped;
+  }
+  const conditions: SQL[] = [];
+  for (const key of unique.values()) {
+    conditions.push(
+      and(
+        eq(paragraphVersions.sourceType, key.sourceType),
+        eq(paragraphVersions.sourceId, key.sourceId),
+      ) as SQL,
+    );
+  }
+  const rows = await executor
+    .select(paragraphVersionColumns)
+    .from(paragraphVersions)
+    .where(and(eq(paragraphVersions.projectId, projectId), or(...conditions)))
+    .orderBy(asc(paragraphVersions.position));
+  for (const row of rows) {
+    const mapKey = `${row.sourceType}\u0000${row.sourceId}`;
+    const bucket = grouped.get(mapKey);
+    if (bucket === undefined) {
+      grouped.set(mapKey, [row]);
+    } else {
+      bucket.push(row);
+    }
+  }
+  return grouped;
 }
 
 export interface ParagraphVersionsKey {

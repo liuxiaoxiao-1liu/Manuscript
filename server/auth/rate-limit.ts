@@ -15,63 +15,97 @@ export interface RateLimiter {
   reset(key?: string): void;
 }
 
+const DEFAULT_MAX_KEYS = 10_000;
+
 export interface SlidingWindowOptions {
   readonly windowMs: number;
   readonly clock: () => Date;
+  /** 02 §14.5：键数上限，超限先清理过期桶，仍超限按最早写入淘汰，防止内存无界增长。 */
+  readonly maxKeys?: number;
 }
 
 interface Bucket {
   hits: number[];
 }
 
+interface LimiterState {
+  readonly buckets: Map<string, Bucket>;
+  readonly windowMs: number;
+  readonly maxKeys: number;
+}
+
+function prune(bucket: Bucket, nowMs: number, windowMs: number): void {
+  const cutoff = nowMs - windowMs;
+  // 滚动窗口：只保留「当前时刻 - 窗口」之后的事件，窗口边界随每次访问前移。
+  bucket.hits = bucket.hits.filter((hit) => hit > cutoff);
+}
+
+function makeRoom(state: LimiterState, nowMs: number): void {
+  if (state.buckets.size < state.maxKeys) {
+    return;
+  }
+  for (const [key, bucket] of state.buckets) {
+    prune(bucket, nowMs, state.windowMs);
+    if (bucket.hits.length === 0) {
+      state.buckets.delete(key);
+    }
+  }
+  // Map 保持插入顺序：仍超限时按最早写入淘汰。
+  while (state.buckets.size >= state.maxKeys) {
+    const oldest = state.buckets.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    state.buckets.delete(oldest);
+  }
+}
+
+function bucketOf(state: LimiterState, key: string, nowMs: number): Bucket {
+  const existing = state.buckets.get(key);
+  if (existing === undefined) {
+    makeRoom(state, nowMs);
+    const created: Bucket = { hits: [] };
+    state.buckets.set(key, created);
+    return created;
+  }
+  prune(existing, nowMs, state.windowMs);
+  return existing;
+}
+
+function countOf(state: LimiterState, key: string, clock: () => Date): number {
+  const bucket = state.buckets.get(key);
+  if (bucket === undefined) {
+    return 0;
+  }
+  prune(bucket, clock().getTime(), state.windowMs);
+  return bucket.hits.length;
+}
+
 export function createSlidingWindowLimiter(options: SlidingWindowOptions): RateLimiter {
   const { windowMs, clock } = options;
-  const buckets = new Map<string, Bucket>();
-
-  function prune(bucket: Bucket, nowMs: number): void {
-    const cutoff = nowMs - windowMs;
-    // 滚动窗口：只保留「当前时刻 - 窗口」之后的事件，窗口边界随每次访问前移。
-    bucket.hits = bucket.hits.filter((hit) => hit > cutoff);
+  const maxKeys = options.maxKeys ?? DEFAULT_MAX_KEYS;
+  if (!Number.isInteger(maxKeys) || maxKeys < 1) {
+    throw new TypeError(`限流键数上限必须是正整数，实际为 ${String(maxKeys)}（02 §14.5）`);
   }
-
-  function bucketOf(key: string, nowMs: number): Bucket {
-    const existing = buckets.get(key);
-    if (existing === undefined) {
-      const created: Bucket = { hits: [] };
-      buckets.set(key, created);
-      return created;
-    }
-    prune(existing, nowMs);
-    return existing;
-  }
-
-  function countOf(key: string): number {
-    const bucket = buckets.get(key);
-    if (bucket === undefined) {
-      return 0;
-    }
-    prune(bucket, clock().getTime());
-    return bucket.hits.length;
-  }
-
+  const state: LimiterState = { buckets: new Map(), windowMs, maxKeys };
   return {
-    count: countOf,
+    count: (key) => countOf(state, key, clock),
     isLimited(key: string, limit: number): boolean {
       if (!Number.isInteger(limit) || limit < 1) {
         throw new TypeError(`限流阈值必须是正整数，实际为 ${String(limit)}（02 §14.5）`);
       }
-      return countOf(key) >= limit;
+      return countOf(state, key, clock) >= limit;
     },
     record(key: string): void {
       const nowMs = clock().getTime();
-      bucketOf(key, nowMs).hits.push(nowMs);
+      bucketOf(state, key, nowMs).hits.push(nowMs);
     },
     reset(key?: string): void {
       if (key === undefined) {
-        buckets.clear();
+        state.buckets.clear();
         return;
       }
-      buckets.delete(key);
+      state.buckets.delete(key);
     },
   };
 }

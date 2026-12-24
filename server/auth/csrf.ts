@@ -1,7 +1,10 @@
+import { createHmac } from "node:crypto";
+
 import { FORBIDDEN } from "../repositories/contract-bindings";
 import {
   generateTokenWithDigest,
   matchesDigest,
+  sha256Hex,
   type DigestComparator,
   type TokenDigest,
 } from "./tokens";
@@ -16,6 +19,15 @@ import type { ErrorCode } from "./error-codes";
 
 export function createCsrfToken(): TokenDigest {
   return generateTokenWithDigest();
+}
+
+/**
+ * 02 §14.4：与会话令牌确定性派生 CSRF 令牌（HMAC-SHA256），同一会话内保持稳定：
+ * 会话查询无需换发新令牌或写库，多标签页并发也不会互相使令牌失效。
+ */
+export function deriveCsrfToken(secret: string, sessionToken: string): TokenDigest {
+  const token = createHmac("sha256", secret).update(`csrf:${sessionToken}`).digest("base64url");
+  return { token, digest: sha256Hex(token) };
 }
 
 export interface CsrfRejected {

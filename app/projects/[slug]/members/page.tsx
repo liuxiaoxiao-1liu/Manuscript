@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+
 import { ROLE } from "../../../features/contracts/values";
 import { shouldNotFound, shouldRedirectToLogin } from "../../../features/http/classify";
 import { readResource } from "../../../features/http/read";
 import { nextPageHref, readQueryValue } from "../../../features/lists/page-link";
-import { Chip, FailureBlock, PageShell } from "../../../features/ui/blocks";
+import { Chip, PageShell } from "../../../features/ui/blocks";
 import type { ApiError } from "../../../shared/api/client";
 import { buildListQuery } from "../../../shared/api/client";
 import type {
@@ -15,6 +16,7 @@ import type {
 } from "../../../shared/api/types";
 import { Card } from "../../../shared/ui/card";
 import { buildLoginHref, buildQueryString } from "../../_lib/page-auth";
+import { renderPageFailure } from "../../_lib/page-failure";
 import { LeaveProjectButton } from "../leave-project-button";
 import { MembersManager } from "./members-manager";
 
@@ -37,6 +39,77 @@ const readPaging = async (searchParams: Promise<SearchParams>) => {
   };
 };
 
+async function loadSentInvitations(input: {
+  readonly basePath: string;
+  readonly membersPath: string;
+  readonly query: string;
+  readonly cursor: string | null;
+  readonly snapshotToken: string | null;
+}) {
+  const result = await readResource<ListEnvelope<SentInvitation>>(
+    buildListQuery(`${input.basePath}/invitations`, {
+      cursor: input.cursor,
+      snapshotToken: input.snapshotToken,
+    }),
+  );
+  if (result.kind === "failure") {
+    if (shouldRedirectToLogin(result.error.code)) {
+      redirect(buildLoginHref(input.membersPath, input.query));
+    }
+    if (shouldNotFound(result.error.code)) notFound();
+    return {
+      items: [] as readonly SentInvitation[],
+      total: 0,
+      error: result.error as ApiError | null,
+      nextHref: null as string | null,
+    };
+  }
+  return {
+    items: result.data.items,
+    total: result.data.total,
+    error: null,
+    nextHref: nextPageHref(input.membersPath, result.data),
+  };
+}
+
+function MembersContent({
+  slug,
+  membersPath,
+  members,
+  project,
+  canManage,
+  sent,
+}: {
+  readonly slug: string;
+  readonly membersPath: string;
+  readonly members: MemberList;
+  readonly project: ProjectOverview;
+  readonly canManage: boolean;
+  readonly sent: Awaited<ReturnType<typeof loadSentInvitations>>;
+}) {
+  return (
+    <PageShell title="成员列表" description="仅列出当前有效成员">
+      <div className="flex flex-wrap items-center gap-sm">
+        <p className="text-body-sm text-on-surface-variant">共 {members.total} 名成员</p>
+        {project.archived ? <Chip tone="secondary">该项目已归档，仅可查看</Chip> : null}
+      </div>
+      <MembersManager
+        slug={slug}
+        members={members.items}
+        canManage={canManage}
+        readOnly={project.read_only}
+        sentInvitations={sent.items}
+        sentInvitationsTotal={sent.total}
+        sentInvitationsError={sent.error}
+        sentInvitationsNextHref={sent.nextHref}
+      />
+      <Card title="退出项目">
+        <LeaveProjectButton slug={slug} currentPath={membersPath} readOnly={project.read_only} />
+      </Card>
+    </PageShell>
+  );
+}
+
 export default async function MembersPage({
   params,
   searchParams,
@@ -53,81 +126,37 @@ export default async function MembersPage({
     readResource<MemberList>(`${basePath}/members`),
     readResource<ProjectOverview>(basePath),
   ]);
-
   if (membersResult.kind === "failure") {
-    // 401 先于 404 判断：项目内资源才用 404 表达不可见（01-common §8）。
-    if (shouldRedirectToLogin(membersResult.error.code)) {
-      redirect(buildLoginHref(membersPath, query));
-    }
-    if (shouldNotFound(membersResult.error.code)) notFound();
-    return (
-      <PageShell title="成员列表">
-        <FailureBlock error={membersResult.error} />
-      </PageShell>
-    );
+    return renderPageFailure({
+      title: "成员列表",
+      path: membersPath,
+      query,
+      error: membersResult.error,
+    });
   }
   if (overviewResult.kind === "failure") {
-    if (shouldRedirectToLogin(overviewResult.error.code)) {
-      redirect(buildLoginHref(membersPath, query));
-    }
-    if (shouldNotFound(overviewResult.error.code)) notFound();
-    return (
-      <PageShell title="成员列表">
-        <FailureBlock error={overviewResult.error} />
-      </PageShell>
-    );
+    return renderPageFailure({
+      title: "成员列表",
+      path: membersPath,
+      query,
+      error: overviewResult.error,
+    });
   }
-
-  const members = membersResult.data;
   const project = overviewResult.data;
   // 管理入口显隐只依据服务端返回的 viewer_roles 与归档标记，不按角色字符串推断（03-frontend §6）。
   const canManage = project.viewer_roles.includes(ROLE.OWNER);
-
   // 发出的待处理邀请只对主编可见（01-common §5），服务端对非主编返回 404；入口按服务端字段决定是否拉取。
-  let sentInvitations: readonly SentInvitation[] = [];
-  let sentInvitationsTotal = 0;
-  let sentInvitationsError: ApiError | null = null;
-  let sentInvitationsNextHref: string | null = null;
-  if (canManage) {
-    const invitationsResult = await readResource<ListEnvelope<SentInvitation>>(
-      buildListQuery(`${basePath}/invitations`, { cursor, snapshotToken }),
-    );
-    if (invitationsResult.kind === "failure") {
-      if (shouldRedirectToLogin(invitationsResult.error.code)) {
-        redirect(buildLoginHref(membersPath, query));
-      }
-      if (shouldNotFound(invitationsResult.error.code)) notFound();
-      sentInvitationsError = invitationsResult.error;
-    } else {
-      sentInvitations = invitationsResult.data.items;
-      sentInvitationsTotal = invitationsResult.data.total;
-      sentInvitationsNextHref = nextPageHref(membersPath, invitationsResult.data);
-    }
-  }
-
+  const sent = canManage
+    ? await loadSentInvitations({ basePath, membersPath, query, cursor, snapshotToken })
+    : { items: [], total: 0, error: null, nextHref: null };
   return (
-    <PageShell title="成员列表" description="仅列出当前有效成员">
-      <div className="flex flex-wrap items-center gap-sm">
-        <p className="text-body-sm text-on-surface-variant">共 {members.total} 名成员</p>
-        {project.archived ? <Chip tone="secondary">该项目已归档，仅可查看</Chip> : null}
-      </div>
-      <MembersManager
-        slug={slug}
-        members={members.items}
-        canManage={canManage}
-        readOnly={project.read_only}
-        sentInvitations={sentInvitations}
-        sentInvitationsTotal={sentInvitationsTotal}
-        sentInvitationsError={sentInvitationsError}
-        sentInvitationsNextHref={sentInvitationsNextHref}
-      />
-      <Card title="退出项目">
-        <LeaveProjectButton
-          slug={slug}
-          currentPath={`/projects/${encodeURIComponent(slug)}/members`}
-          readOnly={project.read_only}
-        />
-      </Card>
-    </PageShell>
+    <MembersContent
+      slug={slug}
+      membersPath={membersPath}
+      members={membersResult.data}
+      project={project}
+      canManage={canManage}
+      sent={sent}
+    />
   );
 }

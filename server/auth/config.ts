@@ -33,12 +33,16 @@ export interface RateLimitConfig {
   readonly loginEmailFailures: number;
   /** 02 §14.5：同一来源 IP 注册尝试上限。 */
   readonly registerIpAttempts: number;
+  /** 02 §14.5：进程内限流桶键数上限，超限先清过期桶再按最早写入淘汰。 */
+  readonly maxKeys: number;
 }
 
 export interface AuthConfig {
   readonly password: PasswordConfig;
   readonly session: SessionConfig;
   readonly rateLimit: RateLimitConfig;
+  /** 02 §14.4：CSRF 令牌派生密钥（生产由 SESSION_SECRET 注入，≥32 字符）。 */
+  readonly csrfSecret: string;
 }
 
 const MINUTE_MS = 60_000;
@@ -53,11 +57,13 @@ export const DEFAULT_AUTH_CONFIG: AuthConfig = Object.freeze({
     maxLength: 128,
   }),
   session: Object.freeze({ absoluteTtlMs: 30 * DAY_MS }),
+  csrfSecret: "development-only-csrf-secret-at-least-32-characters",
   rateLimit: Object.freeze({
     windowMs: 15 * MINUTE_MS,
     loginIpAttempts: 20,
     loginEmailFailures: 10,
     registerIpAttempts: 5,
+    maxKeys: 10_000,
   }),
 });
 
@@ -65,6 +71,7 @@ export interface AuthConfigOverrides {
   readonly password?: Partial<PasswordConfig>;
   readonly session?: Partial<SessionConfig>;
   readonly rateLimit?: Partial<RateLimitConfig>;
+  readonly csrfSecret?: string;
 }
 
 function requirePositiveInt(value: number, label: string): void {
@@ -95,10 +102,16 @@ export function createAuthConfig(overrides: AuthConfigOverrides = {}): AuthConfi
   requirePositiveInt(rateLimit.loginIpAttempts, "rateLimit.loginIpAttempts");
   requirePositiveInt(rateLimit.loginEmailFailures, "rateLimit.loginEmailFailures");
   requirePositiveInt(rateLimit.registerIpAttempts, "rateLimit.registerIpAttempts");
+  requirePositiveInt(rateLimit.maxKeys, "rateLimit.maxKeys");
+  const csrfSecret = overrides.csrfSecret ?? DEFAULT_AUTH_CONFIG.csrfSecret;
+  if (typeof csrfSecret !== "string" || csrfSecret.length < 32) {
+    throw new TypeError("csrfSecret 至少 32 个字符（02 §14.4）");
+  }
 
   return Object.freeze({
     password: Object.freeze(password),
     session: Object.freeze(session),
     rateLimit: Object.freeze(rateLimit),
+    csrfSecret,
   });
 }

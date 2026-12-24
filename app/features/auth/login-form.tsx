@@ -87,40 +87,51 @@ const submitLabel = (submitting: boolean, remaining: number): string => {
   return "登录";
 };
 
+function LoginFields({ form }: { readonly form: LoginFormState }) {
+  return (
+    <>
+      <TextField
+        id="login-email"
+        label="邮箱"
+        type="email"
+        autoComplete="email"
+        value={form.email}
+        error={form.errors.email}
+        disabled={form.submitting}
+        onChange={(event) => form.setEmail(event.target.value)}
+      />
+      <TextField
+        id="login-password"
+        label="密码"
+        type="password"
+        autoComplete="current-password"
+        value={form.password}
+        error={form.errors.password}
+        disabled={form.submitting}
+        onChange={(event) => form.setPassword(event.target.value)}
+      />
+      {form.formError === null ? null : (
+        <ErrorNotice
+          code={form.formError.code}
+          requestId={form.formError.requestId}
+          message={form.formError.message}
+        />
+      )}
+    </>
+  );
+}
+
 export function LoginForm() {
   const form = useLoginForm();
   const disabled = form.submitting || form.remaining > 0;
-
   return (
     <AuthPage title="登录" description="登录后可查看你参与的项目与通知">
-      <form className="flex flex-col gap-md" onSubmit={form.submit} noValidate>
-        <TextField
-          id="login-email"
-          label="邮箱"
-          type="email"
-          autoComplete="email"
-          value={form.email}
-          error={form.errors.email}
-          disabled={form.submitting}
-          onChange={(event) => form.setEmail(event.target.value)}
-        />
-        <TextField
-          id="login-password"
-          label="密码"
-          type="password"
-          autoComplete="current-password"
-          value={form.password}
-          error={form.errors.password}
-          disabled={form.submitting}
-          onChange={(event) => form.setPassword(event.target.value)}
-        />
-        {form.formError === null ? null : (
-          <ErrorNotice
-            code={form.formError.code}
-            requestId={form.formError.requestId}
-            message={form.formError.message}
-          />
-        )}
+      <form
+        className="flex flex-col gap-md"
+        onSubmit={(event) => void form.submit(event)}
+        noValidate
+      >
+        <LoginFields form={form} />
         <Button type="submit" variant="primary" disabled={disabled}>
           {submitLabel(form.submitting, form.remaining)}
         </Button>

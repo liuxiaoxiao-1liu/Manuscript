@@ -15,6 +15,77 @@ import { resolveExecutor, type ReadServiceDeps } from "./deps";
 import type { MergeRequestRoundsView, RoundCompareEntry } from "./dto";
 import { loadMrById, loadProjectById } from "./read-store";
 
+async function loadRoundVersionRows(
+  executor: ReturnType<typeof resolveExecutor>,
+  projectId: string,
+  headIds: readonly string[],
+) {
+  if (headIds.length === 0) {
+    return [];
+  }
+  return executor
+    .select({
+      sourceId: paragraphVersions.sourceId,
+      paragraphId: paragraphVersions.paragraphId,
+      position: paragraphVersions.position,
+      content: paragraphVersions.content,
+      isTombstone: paragraphVersions.isTombstone,
+    })
+    .from(paragraphVersions)
+    .where(
+      and(
+        eq(paragraphVersions.projectId, projectId),
+        eq(paragraphVersions.sourceType, BRANCH_COMMIT_SOURCE),
+        inArray(paragraphVersions.sourceId, [...headIds]),
+      ),
+    )
+    .orderBy(asc(paragraphVersions.position));
+}
+
+function buildRoundEntry(
+  row: {
+    readonly roundNumber: number;
+    readonly headRevisionInternal: string | null;
+    readonly createdAt: Date;
+    readonly voidedAt: Date | null;
+  },
+  bySource: ReadonlyMap<
+    string,
+    Array<{ paragraphId: string; position: number; content: string; isTombstone: boolean }>
+  >,
+): RoundCompareEntry {
+  const snapshot =
+    row.headRevisionInternal === null ? [] : (bySource.get(row.headRevisionInternal) ?? []);
+  const paragraphs = snapshot
+    .filter((item) => !item.isTombstone)
+    .sort((left, right) => left.position - right.position)
+    .map((item) => ({
+      paragraph_id: item.paragraphId,
+      position: item.position,
+      content: item.content,
+    }));
+  return {
+    round_number: row.roundNumber,
+    created_at: row.createdAt.toISOString(),
+    voided: row.voidedAt !== null,
+    voided_at: row.voidedAt === null ? null : row.voidedAt.toISOString(),
+    paragraphs,
+  };
+}
+
+function groupVersionRowsBySource(rows: Awaited<ReturnType<typeof loadRoundVersionRows>>) {
+  const bySource = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const bucket = bySource.get(row.sourceId);
+    if (bucket === undefined) {
+      bySource.set(row.sourceId, [row]);
+    } else {
+      bucket.push(row);
+    }
+  }
+  return bySource;
+}
+
 export async function getMrRounds(
   actorId: string | null,
   projectId: string,
@@ -30,7 +101,6 @@ export async function getMrRounds(
   if (mr === null || mr.row.projectId !== projectId) {
     throw notVisible();
   }
-
   const decision = decideResourceAccess({
     project: project.snapshot,
     actor: actorOf(actorId),
@@ -40,7 +110,6 @@ export async function getMrRounds(
   if (!decision.visible) {
     throw new HttpBoundaryError(decision.code);
   }
-
   const roundRows = await executor
     .select({
       roundNumber: mergeRequestRounds.roundNumber,
@@ -51,7 +120,6 @@ export async function getMrRounds(
     .from(mergeRequestRounds)
     .where(eq(mergeRequestRounds.mrId, mrId))
     .orderBy(asc(mergeRequestRounds.roundNumber));
-
   const headIds = [
     ...new Set(
       roundRows
@@ -59,56 +127,8 @@ export async function getMrRounds(
         .filter((value): value is string => value !== null && value !== ""),
     ),
   ];
-  const versionRows =
-    headIds.length === 0
-      ? []
-      : await executor
-          .select({
-            sourceId: paragraphVersions.sourceId,
-            paragraphId: paragraphVersions.paragraphId,
-            position: paragraphVersions.position,
-            content: paragraphVersions.content,
-            isTombstone: paragraphVersions.isTombstone,
-          })
-          .from(paragraphVersions)
-          .where(
-            and(
-              eq(paragraphVersions.projectId, projectId),
-              eq(paragraphVersions.sourceType, BRANCH_COMMIT_SOURCE),
-              inArray(paragraphVersions.sourceId, headIds),
-            ),
-          )
-          .orderBy(asc(paragraphVersions.position));
-
-  const bySource = new Map<string, typeof versionRows>();
-  for (const row of versionRows) {
-    const bucket = bySource.get(row.sourceId);
-    if (bucket === undefined) {
-      bySource.set(row.sourceId, [row]);
-    } else {
-      bucket.push(row);
-    }
-  }
-
-  const rounds: RoundCompareEntry[] = roundRows.map((row) => {
-    const snapshot =
-      row.headRevisionInternal === null ? [] : (bySource.get(row.headRevisionInternal) ?? []);
-    const paragraphs = snapshot
-      .filter((item) => !item.isTombstone)
-      .sort((left, right) => left.position - right.position)
-      .map((item) => ({
-        paragraph_id: item.paragraphId,
-        position: item.position,
-        content: item.content,
-      }));
-    return {
-      round_number: row.roundNumber,
-      created_at: row.createdAt.toISOString(),
-      voided: row.voidedAt !== null,
-      voided_at: row.voidedAt === null ? null : row.voidedAt.toISOString(),
-      paragraphs,
-    };
-  });
-
-  return { mr_id: mrId, rounds };
+  const bySource = groupVersionRowsBySource(
+    await loadRoundVersionRows(executor, projectId, headIds),
+  );
+  return { mr_id: mrId, rounds: roundRows.map((row) => buildRoundEntry(row, bySource)) };
 }

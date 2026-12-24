@@ -56,7 +56,7 @@ export const DESIGN_TOKENS = {
     "diff-del-fg": "#f8d9cc"
   },
   "fonts": {
-    "serif": "\"Noto Serif\", ui-serif, Georgia, serif",
+    "serif": "\"Noto Serif\", \"Noto Serif CJK SC\", \"Source Han Serif SC\", \"Songti SC\", ui-serif, Georgia, serif",
     "sans": "Inter, ui-sans-serif, system-ui, sans-serif",
     "mono": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, monospace"
   },

@@ -28,8 +28,19 @@ export function PageShell({
 
 export function LoadingPage() {
   return (
-    <main className="mx-auto w-full max-w-5xl px-margin py-xl">
-      <AsyncState state="loading" />
+    <main aria-busy="true" className="mx-auto w-full max-w-5xl space-y-lg px-margin py-xl">
+      <div className="space-y-sm">
+        <span className="sr-only">加载中…</span>
+        <div className="h-8 w-48 animate-pulse rounded bg-surface-container" />
+        <div className="h-4 w-72 max-w-full animate-pulse rounded bg-surface-container" />
+      </div>
+      <div className="space-y-md">
+        <div className="h-28 w-full animate-pulse rounded border border-outline-variant bg-surface-container-low" />
+        <div className="grid gap-md sm:grid-cols-2">
+          <div className="h-24 animate-pulse rounded border border-outline-variant bg-surface-container-low" />
+          <div className="h-24 animate-pulse rounded border border-outline-variant bg-surface-container-low" />
+        </div>
+      </div>
     </main>
   );
 }

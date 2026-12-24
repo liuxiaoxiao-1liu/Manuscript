@@ -1,10 +1,8 @@
-import { getConfig } from "@server/config";
 import { listMyProjects } from "@server/services";
 
 import { createApiRoute } from "../_lib/route-handler";
 import { parseListQuery } from "../projects/_lib/read-params";
 import { resolveRequestActor } from "../projects/_lib/read-session";
-import { pageMyProjects } from "./_lib/my-projects-page";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,8 +15,7 @@ const handler = createApiRoute(async ({ request }) => {
     return { status: 200, body: null };
   }
   const query = parseListQuery(request);
-  const result = await listMyProjects(userId);
-  const page = pageMyProjects(result, userId, query, { secret: getConfig().CURSOR_SECRET });
+  const page = await listMyProjects(userId, query);
   return { status: 200, body: page };
 });
 

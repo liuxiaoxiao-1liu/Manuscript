@@ -238,29 +238,22 @@ export async function listVisibleNotificationPage(
   return { rows: rows.slice(0, input.limit), hasMore: rows.length > input.limit };
 }
 
-function countQuery(executor: Executor, input: NotificationWhereInput, extra?: SQL) {
-  return executor
-    .select({ total: count() })
+/**
+ * `total` 与 `unread_count` 与列表同源：同一组谓词，一次查询用 FILTER 同时算出两个计数，
+ * 避免同一组失效谓词跑两条 count 语句（02 §10、03 §7）。
+ */
+export async function countVisibleNotificationStats(
+  executor: Executor,
+  input: NotificationWhereInput,
+): Promise<{ readonly total: number; readonly unreadCount: number }> {
+  const rows = await executor
+    .select({
+      total: count(),
+      unread: sql<number>`count(*) filter (where ${notifications.read} = false)::int`,
+    })
     .from(notifications)
     .leftJoin(mergeRequests, mergeRequestJoined)
     .leftJoin(invitations, invitationJoined)
-    .where(allOf(baseWhere(input), extra));
-}
-
-/** `total` 与列表同源：同一组谓词，只是不分页（02 §10）。 */
-export async function countVisibleNotifications(
-  executor: Executor,
-  input: NotificationWhereInput,
-): Promise<number> {
-  const rows = await countQuery(executor, input);
-  return rows[0]?.total ?? 0;
-}
-
-/** 03 §7：`unread_count` 与列表同源，取可见且未读的基数，不在调用方累加。 */
-export async function countVisibleUnreadNotifications(
-  executor: Executor,
-  input: NotificationWhereInput,
-): Promise<number> {
-  const rows = await countQuery(executor, input, eq(notifications.read, false));
-  return rows[0]?.total ?? 0;
+    .where(allOf(baseWhere(input)));
+  return { total: rows[0]?.total ?? 0, unreadCount: rows[0]?.unread ?? 0 };
 }
