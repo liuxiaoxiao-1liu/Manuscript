@@ -7,7 +7,8 @@ import { nextPageHref, readQueryValue } from "../../../features/lists/page-link"
 import { Chip, PageShell } from "../../../features/ui/blocks";
 import { buildListQuery } from "../../../shared/api/client";
 import type { BranchListResult, ProjectOverview } from "../../../shared/api/types";
-import { Card } from "../../../shared/ui/card";
+import { Button } from "../../../shared/ui/button";
+import { ProjectTabs } from "../../../shared/ui/project-tabs";
 import { buildQueryString } from "../../_lib/page-auth";
 import { renderPageFailure } from "../../_lib/page-failure";
 import { BranchList } from "./branch-list";
@@ -43,18 +44,19 @@ function BranchesHeader({
   readonly canCreateBranch: boolean;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-sm">
+    <div className="flex flex-wrap items-center gap-2">
       <p className="text-body-sm text-on-surface-variant">共 {total} 个分支</p>
       {project.archived ? <Chip tone="secondary">该项目已归档，仅可查看</Chip> : null}
       <span className="ml-auto">
         {canCreateBranch ? (
-          <Link
-            href={`/projects/${encodeURIComponent(slug)}`}
-            className="text-body-md text-primary underline-offset-4 hover:underline"
-          >
-            创建分支
+          <Link href={`/projects/${encodeURIComponent(slug)}`}>
+            <Button variant="primary" size="sm">
+              创建分支
+            </Button>
           </Link>
-        ) : null}
+        ) : (
+          <Chip>仅作者可创建</Chip>
+        )}
       </span>
     </div>
   );
@@ -96,20 +98,19 @@ export default async function BranchesPage({
   const nextHref = nextPageHref(basePath, listResult.data);
   return (
     <PageShell title="分支" description="创建者可查看的分支">
+      <ProjectTabs slug={slug} active="branches" roles={project.viewer_roles} />
       <BranchesHeader
         slug={slug}
         project={project}
         total={listResult.data.total}
         canCreateBranch={canCreateBranch}
       />
-      <Card>
-        <BranchList slug={slug} items={listResult.data.items} />
-      </Card>
+      <BranchList slug={slug} items={listResult.data.items} />
+      <p className="text-[11px] leading-5 text-on-surface-subtle">
+        说明：无写入权限的分支以只读形式展示；作者离开后其分支保留但不可再编辑。
+      </p>
       {nextHref === null ? null : (
-        <Link
-          href={nextHref}
-          className="inline-block text-body-md text-primary underline-offset-4 hover:underline"
-        >
+        <Link href={nextHref} className="inline-block link-accent text-body-md">
           下一页
         </Link>
       )}

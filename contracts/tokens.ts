@@ -3,21 +3,35 @@
 
 export const DESIGN_TOKENS = {
   "colors": {
-    "surface": "#141d18",
-    "surface-dim": "#0f1713",
-    "surface-bright": "#1b271f",
-    "surface-container-lowest": "rgba(9, 16, 12, 0.42)",
+    "surface": "#0f1713",
+    "surface-dim": "#0b120e",
+    "surface-bright": "#16211e",
+    "surface-container-lowest": "rgba(10, 18, 14, 0.44)",
     "surface-container-low": "rgba(255, 255, 255, 0.07)",
     "surface-container": "rgba(255, 255, 255, 0.10)",
     "surface-container-high": "rgba(255, 255, 255, 0.14)",
-    "surface-container-highest": "rgba(255, 255, 255, 0.18)",
+    "surface-container-highest": "rgba(255, 255, 255, 0.16)",
     "on-surface": "#f5f1e3",
-    "on-surface-variant": "rgba(240, 236, 220, 0.80)",
+    "on-surface-variant": "rgba(242, 238, 223, 0.72)",
+    "on-surface-secondary": "rgba(242, 238, 223, 0.88)",
+    "on-surface-subtle": "rgba(242, 238, 223, 0.64)",
     "inverse-surface": "#f5f1e3",
     "inverse-on-surface": "#1e1c18",
-    "outline": "rgba(242, 238, 224, 0.42)",
-    "outline-variant": "rgba(242, 238, 224, 0.24)",
+    "outline": "rgba(242, 238, 223, 0.42)",
+    "outline-variant": "rgba(242, 238, 223, 0.24)",
+    "line": "rgba(242, 238, 223, 0.14)",
     "surface-tint": "#e8b79e",
+    "accent": "#e8b79e",
+    "brand": "#a63b28",
+    "panel": "rgba(11, 20, 16, 0.55)",
+    "topbar": "rgba(10, 18, 14, 0.34)",
+    "modal": "rgba(10, 18, 14, 0.52)",
+    "btn-shade": "rgba(22, 33, 30, 0.06)",
+    "btn-shadow": "rgba(4, 16, 10, 0.35)",
+    "btn-shadow-soft": "rgba(4, 16, 10, 0.22)",
+    "overlay": "rgba(4, 10, 8, 0.60)",
+    "canvas": "#e9efe7",
+    "ink-cold": "#16211e",
     "primary": "#f1ecdc",
     "on-primary": "#1e1c18",
     "primary-container": "#fbf8ec",
@@ -47,12 +61,23 @@ export const DESIGN_TOKENS = {
     "tertiary-fixed-dim": "rgba(228, 146, 120, 0.30)",
     "on-tertiary-fixed": "#f3bba7",
     "on-tertiary-fixed-variant": "#f3bba7",
-    "background": "#141d18",
+    "success": "#5c8f63",
+    "warning": "#b9863f",
+    "danger": "#b45b45",
+    "info": "#5e8a8c",
+    "border": "#b9c6be",
+    "amber-text": "#f0d4a4",
+    "amber-line": "#ebc47e",
+    "violet-text": "#d8c7e6",
+    "violet-line": "#c9b3dc",
+    "moss-text": "#d3e4c2",
+    "moss-line": "#a8c494",
+    "background": "#0f1713",
     "on-background": "#f5f1e3",
     "surface-variant": "rgba(255, 255, 255, 0.07)",
-    "diff-add-bg": "rgba(80, 112, 72, 0.40)",
+    "diff-add-bg": "rgba(80, 112, 72, 0.52)",
     "diff-add-fg": "#dcebcf",
-    "diff-del-bg": "rgba(150, 60, 42, 0.38)",
+    "diff-del-bg": "rgba(150, 60, 42, 0.52)",
     "diff-del-fg": "#f8d9cc"
   },
   "fonts": {
@@ -62,30 +87,30 @@ export const DESIGN_TOKENS = {
   },
   "typography": {
     "headline-lg": {
-      "fontFamily": "Noto Serif",
+      "fontFamily": "Inter",
       "fontSize": "36px",
-      "fontWeight": "600",
+      "fontWeight": "700",
       "lineHeight": "44px",
       "letterSpacing": "-0.02em"
     },
     "headline-lg-mobile": {
-      "fontFamily": "Noto Serif",
+      "fontFamily": "Inter",
       "fontSize": "28px",
-      "fontWeight": "600",
+      "fontWeight": "700",
       "lineHeight": "36px",
       "letterSpacing": "-0.015em"
     },
     "headline-md": {
-      "fontFamily": "Noto Serif",
+      "fontFamily": "Inter",
       "fontSize": "24px",
-      "fontWeight": "600",
+      "fontWeight": "700",
       "lineHeight": "32px",
       "letterSpacing": "-0.01em"
     },
     "headline-sm": {
-      "fontFamily": "Noto Serif",
+      "fontFamily": "Inter",
       "fontSize": "20px",
-      "fontWeight": "500",
+      "fontWeight": "600",
       "lineHeight": "28px"
     },
     "manuscript-body": {
@@ -127,21 +152,26 @@ export const DESIGN_TOKENS = {
     }
   },
   "rounded": {
-    "sm": "0.125rem",
-    "DEFAULT": "0.25rem",
-    "md": "0.375rem",
-    "lg": "0.5rem",
-    "xl": "0.75rem",
+    "sm": "0.375rem",
+    "DEFAULT": "0.625rem",
+    "md": "0.75rem",
+    "lg": "0.875rem",
+    "xl": "1rem",
+    "2xl": "1.5rem",
     "full": "9999px"
   },
   "spacing": {
     "gutter": "1.5rem",
     "margin": "2rem",
+    "sidebar": "14rem",
+    "topbar": "3.75rem",
+    "page": "1.75rem",
     "space-xs": "0.25rem",
     "space-sm": "0.5rem",
     "space-md": "1rem",
     "space-lg": "1.5rem",
-    "space-xl": "2.5rem"
+    "space-xl": "2.5rem",
+    "space-2xl": "4rem"
   }
 } as const;
 

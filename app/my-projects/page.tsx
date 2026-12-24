@@ -5,10 +5,12 @@ import { shouldNotFound, shouldRedirectToLogin } from "../features/http/classify
 import { readResource } from "../features/http/read";
 import { nextPageHref, readQueryValue } from "../features/lists/page-link";
 import { buildLoginHref, buildQueryString } from "../projects/_lib/page-auth";
-import { Chip, EmptyBlock, FailureBlock, PageShell, RoleChip } from "../features/ui/blocks";
+import { FailureBlock, PageShell } from "../features/ui/blocks";
 import { buildListQuery } from "../shared/api/client";
 import type { ListEnvelope, MyProject } from "../shared/api/types";
-import { Card } from "../shared/ui/card";
+import { Button } from "../shared/ui/button";
+import { StatCard } from "../shared/ui/stat-card";
+import { ProjectsList } from "./projects-list";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,7 @@ export const metadata: Metadata = {
 interface SearchParams {
   cursor?: string | string[];
   snapshot_token?: string | string[];
+  q?: string | string[];
 }
 
 const readPaging = async (searchParams: Promise<SearchParams>) => {
@@ -26,80 +29,58 @@ const readPaging = async (searchParams: Promise<SearchParams>) => {
   return {
     cursor: readQueryValue(params.cursor),
     snapshotToken: readQueryValue(params.snapshot_token),
+    q: readQueryValue(params.q) ?? "",
   };
 };
-
-function ProjectCard({ project }: { project: MyProject }) {
-  return (
-    <Card>
-      <div className="flex flex-wrap items-start justify-between gap-md">
-        <div className="space-y-sm">
-          <Link
-            href={`/projects/${encodeURIComponent(project.slug)}`}
-            className="font-serif text-headline-sm text-primary underline-offset-4 hover:underline"
-          >
-            {project.name}
-          </Link>
-          <div className="flex flex-wrap gap-sm">
-            {project.roles.map((role) => (
-              <RoleChip key={role} role={role} />
-            ))}
-            {/* 归档项目在「我的项目」里显示为只读条目（01-common §5.1）。 */}
-            {project.archived ? <Chip>已归档·只读</Chip> : null}
-          </div>
-        </div>
-        <Link
-          href={`/projects/${encodeURIComponent(project.slug)}`}
-          className="text-body-md text-primary underline-offset-4 hover:underline"
-        >
-          打开
-        </Link>
-      </div>
-    </Card>
-  );
-}
 
 function MyProjectsContent({
   data,
   nextHref,
+  initialQuery,
 }: {
   readonly data: ListEnvelope<MyProject>;
   readonly nextHref: string | null;
+  readonly initialQuery: string;
 }) {
+  const managedCount = data.items.filter((project) => project.roles.includes("OWNER")).length;
+  const joinedCount = data.items.filter((project) =>
+    project.roles.some((r) => r !== "OWNER"),
+  ).length;
+  const archivedCount = data.items.filter((project) => project.archived).length;
+
   return (
-    <PageShell title="我的项目" description="你参与的全部项目与各自角色">
-      <div className="flex flex-wrap gap-md">
-        <Link
-          href="/projects/new"
-          className="text-body-md text-primary underline-offset-4 hover:underline"
-        >
-          创建项目
-        </Link>
-        <Link
-          href="/invitations"
-          className="text-body-md text-primary underline-offset-4 hover:underline"
-        >
-          收到的邀请
-        </Link>
+    <PageShell
+      title="我的项目"
+      description="你参与的全部项目与各自角色，点击进入即可查看概览与合并请求"
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/invitations">
+            <Button variant="secondary" size="sm">
+              收到的邀请
+            </Button>
+          </Link>
+          <Link href="/projects/new">
+            <Button variant="primary" size="sm">
+              新建项目
+            </Button>
+          </Link>
+        </div>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-3">
+        <StatCard label="项目总数" value={data.total} hint="接口返回的 total，不前端重算" />
+        <StatCard label="我管理的" value={managedCount} hint="当前页中角色为 OWNER 的项目" />
+        <StatCard
+          label="我参与的"
+          value={joinedCount}
+          hint={archivedCount > 0 ? `其中只读归档 ${archivedCount} 个` : "作者 / 审稿人 / 读者"}
+        />
       </div>
-      {/* total 直接展示，不前端重算（03-frontend §5）。 */}
+      {/* total 来自接口字段，不在前端按筛选重算（03-frontend §5）。 */}
       <p className="text-body-sm text-on-surface-variant">共 {data.total} 个项目</p>
-      {data.items.length === 0 ? (
-        <EmptyBlock message="你还没有参与任何项目" />
-      ) : (
-        <ul className="space-y-sm">
-          {data.items.map((project) => (
-            <li key={project.project_id}>
-              <ProjectCard project={project} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <ProjectsList projects={data.items} initialQuery={initialQuery} />
       {nextHref === null ? null : (
-        <Link
-          href={nextHref}
-          className="inline-block text-body-md text-primary underline-offset-4 hover:underline"
-        >
+        <Link href={nextHref} className="inline-block link-accent text-body-md">
           下一页
         </Link>
       )}
@@ -112,7 +93,7 @@ export default async function MyProjectsPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const { cursor, snapshotToken } = await readPaging(searchParams);
+  const { cursor, snapshotToken, q } = await readPaging(searchParams);
   const query = buildQueryString({ cursor, snapshot_token: snapshotToken });
   const result = await readResource<ListEnvelope<MyProject>>(
     buildListQuery("/api/my-projects", { cursor, snapshotToken }),
@@ -130,6 +111,10 @@ export default async function MyProjectsPage({
     );
   }
   return (
-    <MyProjectsContent data={result.data} nextHref={nextPageHref("/my-projects", result.data)} />
+    <MyProjectsContent
+      data={result.data}
+      nextHref={nextPageHref("/my-projects", result.data)}
+      initialQuery={q}
+    />
   );
 }

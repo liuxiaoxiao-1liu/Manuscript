@@ -125,24 +125,24 @@ export function LoginForm() {
   const form = useLoginForm();
   const disabled = form.submitting || form.remaining > 0;
   return (
-    <AuthPage title="登录" description="登录后可查看你参与的项目与通知">
+    <AuthPage mode="login" title="登录" description="欢迎回来 · 登录后继续处理你的项目与审稿任务。">
       <form
-        className="flex flex-col gap-md"
+        className="flex flex-col gap-4"
         onSubmit={(event) => void form.submit(event)}
         noValidate
       >
         <LoginFields form={form} />
-        <Button type="submit" variant="primary" disabled={disabled}>
+        <Button type="submit" variant="primary" className="mt-1 w-full" disabled={disabled}>
           {submitLabel(form.submitting, form.remaining)}
         </Button>
-        <p className="text-body-sm text-on-surface-variant">
+        <p className="text-center text-body-sm text-on-surface-variant">
           还没有账号？
-          <Link
-            href={registerHref(form.nextPath)}
-            className="ml-xs text-primary underline-offset-4 hover:underline"
-          >
+          <Link href={registerHref(form.nextPath)} className="ml-1 link-accent">
             注册
           </Link>
+        </p>
+        <p className="border-t border-line pt-4 text-[11px] leading-5 text-on-surface-subtle">
+          登录即表示你同意遵守项目协作规范与评审礼仪；权限在每次请求时按当前成员关系实时重算。
         </p>
       </form>
     </AuthPage>

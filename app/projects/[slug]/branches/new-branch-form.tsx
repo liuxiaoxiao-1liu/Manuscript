@@ -40,7 +40,7 @@ function NewBranchFields({
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   return (
-    <form className="flex flex-col gap-sm" onSubmit={onSubmit} noValidate>
+    <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
       <p className="text-body-sm text-on-surface-variant">
         分支名称需为 1–{MAX_BRANCH_NAME_LENGTH} 个字符，且不得包含控制字符。
       </p>

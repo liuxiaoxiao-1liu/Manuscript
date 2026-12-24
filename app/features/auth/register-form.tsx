@@ -163,21 +163,24 @@ export function RegisterForm() {
   const form = useRegisterForm();
   const disabled = form.submitting || form.remaining > 0;
   return (
-    <AuthPage title="注册" description="注册后即可创建项目与提交合并请求">
+    <AuthPage mode="register" title="注册" description="创建账号，填写基本信息，开始协作。">
       <form
-        className="flex flex-col gap-md"
+        className="flex flex-col gap-4"
         onSubmit={(event) => void form.submit(event)}
         noValidate
       >
         <RegisterFields form={form} />
-        <Button type="submit" variant="primary" disabled={disabled}>
+        <Button type="submit" variant="primary" className="mt-1 w-full" disabled={disabled}>
           {submitLabel(form.submitting, form.remaining)}
         </Button>
-        <p className="text-body-sm text-on-surface-variant">
+        <p className="text-center text-body-sm text-on-surface-variant">
           已有账号？
-          <Link href="/login" className="ml-xs text-primary underline-offset-4 hover:underline">
+          <Link href="/login" className="ml-1 link-accent">
             登录
           </Link>
+        </p>
+        <p className="border-t border-line pt-4 text-[11px] leading-5 text-on-surface-subtle">
+          注册后可通过邀请链接加入项目，或被邀请成为审稿人。你同意遵守项目协作规范与评审礼仪。
         </p>
       </form>
     </AuthPage>

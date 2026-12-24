@@ -1,21 +1,35 @@
 /* 本文件由 scripts/gen-tokens.py 从 docs/dev/06-design-system.md 生成，禁止手工修改。 */
 
 @theme {
-  --color-surface: #141d18;
-  --color-surface-dim: #0f1713;
-  --color-surface-bright: #1b271f;
-  --color-surface-container-lowest: rgba(9, 16, 12, 0.42);
+  --color-surface: #0f1713;
+  --color-surface-dim: #0b120e;
+  --color-surface-bright: #16211e;
+  --color-surface-container-lowest: rgba(10, 18, 14, 0.44);
   --color-surface-container-low: rgba(255, 255, 255, 0.07);
   --color-surface-container: rgba(255, 255, 255, 0.10);
   --color-surface-container-high: rgba(255, 255, 255, 0.14);
-  --color-surface-container-highest: rgba(255, 255, 255, 0.18);
+  --color-surface-container-highest: rgba(255, 255, 255, 0.16);
   --color-on-surface: #f5f1e3;
-  --color-on-surface-variant: rgba(240, 236, 220, 0.80);
+  --color-on-surface-variant: rgba(242, 238, 223, 0.72);
+  --color-on-surface-secondary: rgba(242, 238, 223, 0.88);
+  --color-on-surface-subtle: rgba(242, 238, 223, 0.64);
   --color-inverse-surface: #f5f1e3;
   --color-inverse-on-surface: #1e1c18;
-  --color-outline: rgba(242, 238, 224, 0.42);
-  --color-outline-variant: rgba(242, 238, 224, 0.24);
+  --color-outline: rgba(242, 238, 223, 0.42);
+  --color-outline-variant: rgba(242, 238, 223, 0.24);
+  --color-line: rgba(242, 238, 223, 0.14);
   --color-surface-tint: #e8b79e;
+  --color-accent: #e8b79e;
+  --color-brand: #a63b28;
+  --color-panel: rgba(11, 20, 16, 0.55);
+  --color-topbar: rgba(10, 18, 14, 0.34);
+  --color-modal: rgba(10, 18, 14, 0.52);
+  --color-btn-shade: rgba(22, 33, 30, 0.06);
+  --color-btn-shadow: rgba(4, 16, 10, 0.35);
+  --color-btn-shadow-soft: rgba(4, 16, 10, 0.22);
+  --color-overlay: rgba(4, 10, 8, 0.60);
+  --color-canvas: #e9efe7;
+  --color-ink-cold: #16211e;
   --color-primary: #f1ecdc;
   --color-on-primary: #1e1c18;
   --color-primary-container: #fbf8ec;
@@ -45,12 +59,23 @@
   --color-tertiary-fixed-dim: rgba(228, 146, 120, 0.30);
   --color-on-tertiary-fixed: #f3bba7;
   --color-on-tertiary-fixed-variant: #f3bba7;
-  --color-background: #141d18;
+  --color-success: #5c8f63;
+  --color-warning: #b9863f;
+  --color-danger: #b45b45;
+  --color-info: #5e8a8c;
+  --color-border: #b9c6be;
+  --color-amber-text: #f0d4a4;
+  --color-amber-line: #ebc47e;
+  --color-violet-text: #d8c7e6;
+  --color-violet-line: #c9b3dc;
+  --color-moss-text: #d3e4c2;
+  --color-moss-line: #a8c494;
+  --color-background: #0f1713;
   --color-on-background: #f5f1e3;
   --color-surface-variant: rgba(255, 255, 255, 0.07);
-  --color-diff-add-bg: rgba(80, 112, 72, 0.40);
+  --color-diff-add-bg: rgba(80, 112, 72, 0.52);
   --color-diff-add-fg: #dcebcf;
-  --color-diff-del-bg: rgba(150, 60, 42, 0.38);
+  --color-diff-del-bg: rgba(150, 60, 42, 0.52);
   --color-diff-del-fg: #f8d9cc;
 
   --font-serif: "Noto Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", ui-serif, Georgia, serif;
@@ -59,19 +84,19 @@
 
   --text-headline-lg: 36px;
   --text-headline-lg--line-height: 44px;
-  --text-headline-lg--font-weight: 600;
+  --text-headline-lg--font-weight: 700;
   --text-headline-lg--letter-spacing: -0.02em;
   --text-headline-lg-mobile: 28px;
   --text-headline-lg-mobile--line-height: 36px;
-  --text-headline-lg-mobile--font-weight: 600;
+  --text-headline-lg-mobile--font-weight: 700;
   --text-headline-lg-mobile--letter-spacing: -0.015em;
   --text-headline-md: 24px;
   --text-headline-md--line-height: 32px;
-  --text-headline-md--font-weight: 600;
+  --text-headline-md--font-weight: 700;
   --text-headline-md--letter-spacing: -0.01em;
   --text-headline-sm: 20px;
   --text-headline-sm--line-height: 28px;
-  --text-headline-sm--font-weight: 500;
+  --text-headline-sm--font-weight: 600;
   --text-manuscript-body: 18px;
   --text-manuscript-body--line-height: 30px;
   --text-manuscript-body--font-weight: 400;
@@ -92,18 +117,23 @@
   --text-code-sm--line-height: 18px;
   --text-code-sm--font-weight: 400;
 
-  --radius-sm: 0.125rem;
-  --radius: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
+  --radius-sm: 0.375rem;
+  --radius: 0.625rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.5rem;
   --radius-full: 9999px;
 
   --spacing-gutter: 1.5rem;
   --spacing-margin: 2rem;
+  --spacing-sidebar: 14rem;
+  --spacing-topbar: 3.75rem;
+  --spacing-page: 1.75rem;
   --spacing-xs: 0.25rem;
   --spacing-sm: 0.5rem;
   --spacing-md: 1rem;
   --spacing-lg: 1.5rem;
   --spacing-xl: 2.5rem;
+  --spacing-2xl: 4rem;
 }

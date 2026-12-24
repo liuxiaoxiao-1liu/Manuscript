@@ -14,9 +14,9 @@
       "Noto Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", ui-serif, Georgia,
       serif;
     color-scheme: dark;
-    /* 壁纸满屏 + 暗色 scrim 是主题的全局底图，取值见 06-design-system §Colors（v1.2）。 */
+    /* 壁纸满屏 + 冷灰石板 scrim 是 Slate Glass v2.0 的全局底图（06-design-system §Colors）。 */
     background-image:
-      linear-gradient(180deg, rgba(8, 14, 11, 0.44) 0%, rgba(8, 14, 11, 0.32) 100%),
+      linear-gradient(180deg, rgba(8, 16, 12, 0.52) 0%, rgba(8, 16, 12, 0.52) 100%),
       url("/wallpaper.webp");
     background-position:
       center,
@@ -34,7 +34,66 @@
   }
 
   ::selection {
-    background-color: rgba(241, 236, 220, 0.3);
+    background-color: rgba(232, 183, 158, 0.3);
+  }
+}
+
+@layer components {
+  /* 玻璃面板：半透明同色底 + 1px 柔光描边 + 顶部细高光（06 §Components）。 */
+  .glass-card {
+    @apply rounded-lg border border-outline-variant bg-surface-container-lowest backdrop-blur-md;
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  }
+
+  .glass-card-strong {
+    @apply rounded-xl border border-outline bg-modal backdrop-blur-xl;
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  }
+
+  .glass-inset {
+    @apply rounded-md border border-outline-variant bg-white/[0.05];
+  }
+
+  .glass-input {
+    @apply h-11 w-full rounded border border-outline-variant bg-white/[0.09] px-3 text-body-sm text-on-surface backdrop-blur-sm outline-none placeholder:text-on-surface-subtle focus-visible:border-outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  /* 多行文本复用 glass-input 时取消固定高度，保持与输入框一致的玻璃外观。 */
+  textarea.glass-input {
+    height: auto;
+    min-height: 6rem;
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+    line-height: 1.6;
+  }
+
+  select.glass-input {
+    height: 2.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .glass-textarea {
+    @apply min-h-24 w-full rounded border border-outline-variant bg-white/[0.09] px-3 py-2.5 text-body-sm text-on-surface backdrop-blur-sm outline-none placeholder:text-on-surface-subtle focus-visible:border-outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .glass-select {
+    @apply h-11 w-full rounded border border-outline-variant bg-white/[0.09] px-3 text-body-sm text-on-surface backdrop-blur-sm outline-none focus-visible:border-outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .section-label {
+    @apply text-[10px] font-medium tracking-[0.08em] text-on-surface-subtle;
+  }
+
+  .link-accent {
+    @apply text-body-sm font-semibold text-accent underline-offset-4 hover:underline;
+  }
+
+  .icon-btn {
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded border border-outline bg-white/[0.07] text-body-sm font-semibold text-on-surface backdrop-blur-sm transition-colors hover:bg-white/[0.12] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary;
+  }
+
+  .table-head {
+    @apply text-[11px] font-medium text-on-surface-subtle;
   }
 }
 

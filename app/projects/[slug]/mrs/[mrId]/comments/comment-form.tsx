@@ -85,8 +85,8 @@ function CommentBodyField({
   readonly onChange: (value: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-xs">
-      <label htmlFor="comment-body" className="text-label-md text-on-surface-variant">
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="comment-body" className="text-[12px] font-medium text-on-surface-secondary">
         评论正文
       </label>
       <textarea
@@ -119,8 +119,11 @@ function CommentMetaFields({
 }) {
   return (
     <>
-      <div className="flex flex-col gap-xs">
-        <label htmlFor="comment-paragraph-id" className="text-label-md text-on-surface-variant">
+      <div className="flex flex-col gap-1.5">
+        <label
+          htmlFor="comment-paragraph-id"
+          className="text-[12px] font-medium text-on-surface-secondary"
+        >
           段落 ID（可选）
         </label>
         <input
@@ -134,8 +137,11 @@ function CommentMetaFields({
           填写段落 ID 为行内评论；不填为合并请求级评论。
         </p>
       </div>
-      <div className="flex flex-col gap-xs">
-        <label htmlFor="comment-thread-id" className="text-label-md text-on-surface-variant">
+      <div className="flex flex-col gap-1.5">
+        <label
+          htmlFor="comment-thread-id"
+          className="text-[12px] font-medium text-on-surface-secondary"
+        >
           讨论串 ID（可选）
         </label>
         <input
@@ -177,7 +183,7 @@ function CommentFields({
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   return (
-    <form className="flex flex-col gap-sm" onSubmit={onSubmit} noValidate>
+    <form className="flex flex-col gap-4" onSubmit={onSubmit} noValidate>
       <CommentBodyField
         body={body}
         pending={pending}

@@ -28,7 +28,7 @@ export function AsyncState({ state, message, requestId, onRetry, className }: As
       <div
         role="alert"
         className={cx(
-          "flex flex-col gap-sm rounded border border-secondary bg-secondary-fixed p-md text-body-sm text-on-secondary-fixed",
+          "flex flex-col gap-2 rounded-md border border-secondary/70 bg-secondary-fixed px-4 py-3 text-body-sm text-on-secondary-fixed",
           className,
         )}
       >
@@ -50,13 +50,13 @@ export function AsyncState({ state, message, requestId, onRetry, className }: As
     <div
       role="status"
       aria-live="polite"
-      className={cx("flex flex-col gap-sm py-xl text-body-sm text-on-surface-variant", className)}
+      className={cx("flex flex-col gap-2 py-10 text-body-sm text-on-surface-variant", className)}
     >
       {state === "loading" ? (
         <>
           <span>{text}</span>
-          <span className="h-sm w-full animate-pulse rounded bg-surface-container" />
-          <span className="h-sm w-full animate-pulse rounded bg-surface-container" />
+          <span className="h-2 w-full animate-pulse rounded bg-surface-container" />
+          <span className="h-2 w-full animate-pulse rounded bg-surface-container" />
         </>
       ) : (
         <span>{text}</span>

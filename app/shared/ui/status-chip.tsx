@@ -20,25 +20,24 @@ const [
   CLOSED,
 ] = MR_STATUS;
 
-// 状态用语义底色区分，见 06-design-system「Chips & Branch Badges」。
+// 状态芯片统一为白色 5% 底 + 1px 彩色描边（06-design-system「Chips / badges」）。
 // 关闭态的具体原因由页面用 closeReasonLabel 落文案，这里只给「已关闭」。
 const TONE_CLASSES: Record<MrStatus, string> = {
-  [PENDING_ASSIGNMENT]: "border-outline-variant bg-surface-container text-on-surface-variant",
-  [IN_REVIEW_AWAITING_REVIEWER]: "border-outline-variant bg-primary-fixed text-on-primary-fixed",
-  [IN_REVIEW_AWAITING_AUTHOR]: "border-outline-variant bg-secondary-fixed text-on-secondary-fixed",
-  [APPROVED_PENDING_MERGE]: "border-outline-variant bg-primary-fixed-dim text-on-primary-fixed",
-  [APPROVED_CONFLICTED]:
-    "border-outline-variant bg-secondary-fixed-dim text-on-secondary-fixed-variant",
-  [APPROVED_SELF]: "border-outline bg-surface-container-high text-on-surface",
-  [MERGED]: "border-outline-variant bg-surface-container-low text-on-surface-variant",
-  [CLOSED]: "border-outline-variant bg-surface-container text-on-surface-variant",
+  [PENDING_ASSIGNMENT]: "border-outline-variant bg-white/[0.05] text-on-surface-secondary",
+  [IN_REVIEW_AWAITING_REVIEWER]: "border-amber-line/60 bg-white/[0.05] text-amber-text",
+  [IN_REVIEW_AWAITING_AUTHOR]: "border-secondary/70 bg-white/[0.05] text-on-secondary-fixed",
+  [APPROVED_PENDING_MERGE]: "border-moss-line/70 bg-white/[0.05] text-moss-text",
+  [APPROVED_CONFLICTED]: "border-secondary/70 bg-white/[0.05] text-on-secondary-fixed",
+  [APPROVED_SELF]: "border-on-surface/40 bg-white/[0.05] text-on-surface",
+  [MERGED]: "border-outline-variant bg-white/[0.05] text-on-surface-variant",
+  [CLOSED]: "border-outline-variant bg-white/[0.05] text-on-surface-variant",
 };
 
 export function StatusChip({ status, viewerRelation }: StatusChipProps) {
   return (
     <span
       className={cx(
-        "inline-flex items-center rounded border px-sm py-xs font-sans text-label-md",
+        "inline-flex items-center rounded-[8px] border px-2 py-[2px] font-sans text-[11px] font-semibold leading-4 backdrop-blur-sm",
         TONE_CLASSES[status],
       )}
     >

@@ -8,10 +8,13 @@ import { Chip, EmptyBlock, PageShell } from "../../../../features/ui/blocks";
 import type {
   CommentListResult,
   MergeRequestDetail,
+  ProjectOverview,
   ViewerRelation,
 } from "../../../../shared/api/types";
 import { closeReasonLabel } from "../../../../shared/mr/labels";
+import { Button } from "../../../../shared/ui/button";
 import { Card } from "../../../../shared/ui/card";
+import { ProjectTabs } from "../../../../shared/ui/project-tabs";
 import { StatusChip } from "../../../../shared/ui/status-chip";
 import { renderPageFailure } from "../../../_lib/page-failure";
 import { MrComments } from "./comments/mr-comments";
@@ -26,39 +29,30 @@ export const metadata: Metadata = {
 // 共享层的 ViewerRelation 用 assignee 表示「被指派审稿人」（03-frontend §3）。
 const COLLABORATOR_RELATION: ViewerRelation = "collaborator";
 
-function MrSummaryCard({
-  mr,
-  basePath,
-}: {
-  readonly mr: MergeRequestDetail;
-  readonly basePath: string;
-}) {
+function MrSummaryCard({ mr }: { readonly mr: MergeRequestDetail }) {
   return (
-    <Card>
-      <div className="flex flex-wrap items-center gap-sm">
+    <Card title="请求信息">
+      <div className="flex flex-wrap items-center gap-2">
         <StatusChip status={mr.status} viewerRelation={mr.viewer_relation} />
         {mr.close_reason === null ? null : (
           <Chip tone="secondary">{closeReasonLabel(mr.close_reason)}</Chip>
         )}
         {/* 自审标记只出现在 MR 列表徽章与详情状态条，公开页不出现（04-uiux §4）。 */}
         {mr.self_review ? <Chip tone="secondary">自审</Chip> : null}
+        <Chip>第 {mr.round_number} 轮</Chip>
       </div>
-      <dl className="mt-md grid gap-sm text-body-sm sm:grid-cols-2">
+      <dl className="mt-4 grid gap-3 text-body-sm sm:grid-cols-2">
         <div>
           <dt className="text-on-surface-variant">审稿人</dt>
-          <dd className="text-on-surface">
+          <dd className="mt-0.5 text-on-surface">
             {mr.assignee_id === null ? "尚未指派审稿人" : "已指派审稿人"}
           </dd>
         </div>
+        <div>
+          <dt className="text-on-surface-variant">合并请求编号</dt>
+          <dd className="mt-0.5 break-all font-mono text-code-sm text-on-surface">#{mr.mr_id}</dd>
+        </div>
       </dl>
-      <p className="mt-md">
-        <Link
-          href={`${basePath}/rounds`}
-          className="text-body-md text-primary underline-offset-4 hover:underline"
-        >
-          轮次对比
-        </Link>
-      </p>
     </Card>
   );
 }
@@ -75,8 +69,7 @@ function MrActionSection({
   readonly entries: ReturnType<typeof mrEntries>;
 }) {
   return (
-    <section className="space-y-sm">
-      <h2 className="font-serif text-title-md text-on-surface">可执行入口</h2>
+    <Card title="可执行入口">
       {entries.length === 0 ? (
         <EmptyBlock message="当前状态下没有可执行的操作" />
       ) : (
@@ -89,7 +82,7 @@ function MrActionSection({
           entries={entries}
         />
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -101,10 +94,11 @@ export default async function MrDetailPage({
   const { slug, mrId } = await params;
   const basePath = `/projects/${encodeURIComponent(slug)}/mrs/${encodeURIComponent(mrId)}`;
   const mrPath = `/api/projects/${encodeURIComponent(slug)}/merge-requests/${encodeURIComponent(mrId)}`;
-  // RSC 并行预取 MR 详情与首批评论（默认 scope=latest），避免评论区块首屏再发起客户端瀑布请求。
-  const [result, commentsResult] = await Promise.all([
+  // RSC 并行预取 MR 详情、首批评论（默认 scope=latest）与项目角色，避免首屏瀑布请求。
+  const [result, commentsResult, overviewResult] = await Promise.all([
     readResource<MergeRequestDetail>(mrPath),
     readResource<CommentListResult>(`${mrPath}/comments?scope=latest`),
+    readResource<ProjectOverview>(`/api/projects/${encodeURIComponent(slug)}`),
   ]);
   if (result.kind === "failure") {
     return renderPageFailure({ title: "合并请求", path: basePath, error: result.error });
@@ -117,19 +111,39 @@ export default async function MrDetailPage({
     (relation) => relation === "author" || relation === "assignee" || relation === "owner",
   );
   const isConflicted = mr.status === STATUS.approved_conflicted;
+  const roles = overviewResult.kind === "ok" ? overviewResult.data.viewer_roles : undefined;
   return (
-    <PageShell title="合并请求" description={`第 ${mr.round_number} 轮`}>
-      <MrSummaryCard mr={mr} basePath={basePath} />
-      <MrActionSection slug={slug} mrId={mrId} mr={mr} entries={entries} />
-      {isConflicted && mr.viewer_relation === COLLABORATOR_RELATION ? (
-        <p className="text-body-sm text-on-surface-variant">发起人处理冲突中。</p>
-      ) : null}
-      <MrComments
-        slug={slug}
-        mrId={mrId}
-        canToggleThread={canToggleThread}
-        initialComments={commentsResult.kind === "ok" ? commentsResult.data : null}
-      />
+    <PageShell
+      title="合并请求"
+      description={`第 ${mr.round_number} 轮`}
+      actions={
+        <Link href={`${basePath}/rounds`}>
+          <Button variant="secondary" size="sm">
+            轮次对比
+          </Button>
+        </Link>
+      }
+    >
+      {roles === undefined ? null : (
+        <ProjectTabs slug={slug} active="merge-requests" roles={roles} />
+      )}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-4">
+          <MrActionSection slug={slug} mrId={mrId} mr={mr} entries={entries} />
+          {isConflicted && mr.viewer_relation === COLLABORATOR_RELATION ? (
+            <p className="text-body-sm text-on-surface-variant">发起人处理冲突中。</p>
+          ) : null}
+          <MrComments
+            slug={slug}
+            mrId={mrId}
+            canToggleThread={canToggleThread}
+            initialComments={commentsResult.kind === "ok" ? commentsResult.data : null}
+          />
+        </div>
+        <aside className="space-y-4">
+          <MrSummaryCard mr={mr} />
+        </aside>
+      </div>
     </PageShell>
   );
 }

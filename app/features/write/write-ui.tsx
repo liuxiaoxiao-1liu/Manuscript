@@ -10,8 +10,7 @@ import { ErrorNotice } from "../../shared/ui/error-notice";
 import { cx } from "../../shared/ui/cx";
 import type { WriteErrorDecision } from "./error-routing";
 
-export const WRITE_INPUT_CLASSES =
-  "w-full rounded border border-outline-variant bg-surface-container-low px-md py-sm text-body-md text-on-surface backdrop-blur-sm placeholder:text-on-surface-variant focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
+export const WRITE_INPUT_CLASSES = "glass-input";
 
 export function WriteErrorNotice({ error }: { readonly error: WriteErrorDecision | null }) {
   if (error === null || error.kind === "login" || error.kind === "notFound") {
@@ -50,7 +49,7 @@ export function ConfirmBar({
       role="alertdialog"
       aria-modal="true"
       aria-label="二次确认"
-      className="flex flex-col gap-sm rounded border border-secondary bg-secondary-fixed p-md text-body-sm text-on-secondary-fixed"
+      className="flex flex-col gap-2 rounded-md border border-secondary/70 bg-secondary-fixed px-4 py-3 text-body-sm text-on-secondary-fixed"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
@@ -59,7 +58,7 @@ export function ConfirmBar({
       }}
     >
       <p>{message}</p>
-      <div className="flex flex-wrap gap-sm">
+      <div className="flex flex-wrap gap-2">
         <Button variant="danger" size="sm" disabled={pending} onClick={onConfirm}>
           确认
         </Button>
@@ -75,7 +74,7 @@ export function ReadOnlyNotice({ children }: { readonly children: ReactNode }) {
   return (
     <p
       role="status"
-      className="rounded border border-outline-variant bg-surface-container-low p-md text-body-sm text-on-surface-variant"
+      className="rounded-md border border-outline-variant bg-white/[0.05] px-4 py-3 text-body-sm text-on-surface-variant"
     >
       {children}
     </p>
@@ -107,7 +106,7 @@ export function FieldLabel({
   readonly children: ReactNode;
 }) {
   return (
-    <label htmlFor={htmlFor} className="text-label-md text-on-surface-variant">
+    <label htmlFor={htmlFor} className="text-[12px] font-medium text-on-surface-secondary">
       {children}
     </label>
   );
@@ -127,15 +126,15 @@ export function FormActions({
   readonly onCancel?: (() => void) | undefined;
 }) {
   return (
-    <div className="flex flex-wrap gap-sm">
-      <Button type="submit" variant="primary" disabled={disabled || pending}>
-        {pending ? pendingLabel : submitLabel}
-      </Button>
+    <div className="flex flex-wrap justify-end gap-2">
       {onCancel === undefined ? null : (
         <Button variant="secondary" disabled={pending} onClick={onCancel}>
           取消
         </Button>
       )}
+      <Button type="submit" variant="primary" disabled={disabled || pending}>
+        {pending ? pendingLabel : submitLabel}
+      </Button>
     </div>
   );
 }

@@ -86,8 +86,13 @@ function SettingsBasicFields({
         autoComplete="off"
         onChange={(event) => onNameChange(event.target.value)}
       />
-      <div className="flex flex-col gap-xs">
-        <FieldLabel htmlFor="settings-slug">项目 slug</FieldLabel>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <FieldLabel htmlFor="settings-slug">项目 slug</FieldLabel>
+          <span className="rounded-[8px] border border-outline-variant bg-white/[0.05] px-2 py-[2px] text-[11px] font-semibold text-on-surface-variant">
+            不可修改
+          </span>
+        </div>
         <input id="settings-slug" className={WRITE_INPUT_CLASSES} value={slug} readOnly disabled />
         <p className="text-body-sm text-on-surface-variant">不可修改</p>
       </div>
@@ -107,7 +112,7 @@ function SettingsIntroField({
   readonly onChange: (value: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-xs">
+    <div className="flex flex-col gap-1.5">
       <FieldLabel htmlFor="settings-intro">项目简介</FieldLabel>
       <textarea
         id="settings-intro"

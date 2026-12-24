@@ -32,8 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body
         className={`${inter.variable} ${jetbrainsMono.variable} min-h-screen bg-surface font-sans text-on-surface`}
       >
-        <AppNav />
-        {children}
+        <AppNav>{children}</AppNav>
       </body>
     </html>
   );

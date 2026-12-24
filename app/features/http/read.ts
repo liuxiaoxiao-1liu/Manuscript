@@ -10,6 +10,9 @@ const HOST_PATTERN =
   /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/i;
 const FALLBACK_HOST = "localhost:3000";
 
+// 回环地址允许明文 http，其余 Host 一律 https（03-frontend §1）。
+const LOOPBACK_HOST_PATTERN = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?$/i;
+
 function resolveSafeHost(rawHost: string | null): string {
   if (rawHost === null) {
     return FALLBACK_HOST;
@@ -19,6 +22,16 @@ function resolveSafeHost(rawHost: string | null): string {
     return FALLBACK_HOST;
   }
   return trimmed;
+}
+
+/**
+ * 同源地址解析（03-frontend §1）：回环主机走 http，其余一律 https。
+ * 公网入口 http 会被边缘 308 重定向到 https，跨源重定向剥离 Cookie 会让 SSR 自请求误判未登录。
+ */
+export function resolveServerBaseUrl(hostHeader: string | null): string {
+  const host = resolveSafeHost(hostHeader);
+  const protocol = LOOPBACK_HOST_PATTERN.test(host) ? "http" : "https";
+  return `${protocol}://${host}`;
 }
 
 /**
@@ -32,11 +45,9 @@ async function getSessionCsrfToken(baseUrl: string, cookie: string | null): Prom
 }
 
 export async function serverApiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  // 前端不直接依赖后端配置模块（07 §3），按当前请求的 Host / 协议组装同源绝对地址。
+  // 前端不直接依赖后端配置模块（07 §3），按当前请求的 Host 组装同源绝对地址。
   const incomingHeaders = await headers();
-  const host = resolveSafeHost(incomingHeaders.get("host"));
-  const protocol = incomingHeaders.get("x-forwarded-proto") === "https" ? "https" : "http";
-  const baseUrl = `${protocol}://${host}`;
+  const baseUrl = resolveServerBaseUrl(incomingHeaders.get("host"));
   const cookie = incomingHeaders.get("cookie");
   const outgoingHeaders = new Headers(init?.headers);
   if (cookie !== null && !outgoingHeaders.has("cookie")) {

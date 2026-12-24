@@ -9,7 +9,7 @@ export default function RegisterPage() {
   return (
     <Suspense
       fallback={
-        <AuthPage title="注册" description="注册后即可创建项目与提交合并请求">
+        <AuthPage mode="register" title="注册" description="创建账号，填写基本信息，开始协作。">
           <AsyncState state="loading" />
         </AuthPage>
       }

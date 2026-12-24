@@ -22,7 +22,7 @@ function ReadOnlyParagraphs({ drafts }: { readonly drafts: readonly ParagraphDra
       {drafts.map((draft) => (
         <li
           key={draft.key}
-          className="rounded border border-outline-variant bg-surface-container-lowest p-md font-serif text-manuscript-body text-on-surface backdrop-blur-sm"
+          className="glass-inset rounded-xl px-4 py-3 font-serif text-manuscript-body text-on-surface"
         >
           {draft.content}
         </li>
@@ -60,14 +60,14 @@ function DraftList({ drafts, pending, locked, onChange, onRemove }: DraftListPro
     return <EmptyBlock message="该分支暂无段落，可新增段落后提交" />;
   }
   return (
-    <ol className="space-y-md">
+    <ol className="space-y-3">
       {drafts.map((draft, index) => {
         const fieldId = `paragraph-${draft.key.replaceAll(":", "-")}`;
         return (
           <li
             key={draft.key}
             id={draft.paragraph_id === null ? undefined : `paragraph-${draft.paragraph_id}`}
-            className="space-y-sm rounded border border-outline-variant p-md"
+            className="flex flex-col gap-2 rounded-xl border border-outline-variant bg-white/[0.04] p-4"
           >
             <FieldLabel htmlFor={fieldId}>
               段落 {index + 1}
@@ -84,6 +84,7 @@ function DraftList({ drafts, pending, locked, onChange, onRemove }: DraftListPro
             <Button
               variant="danger"
               size="sm"
+              className="self-start"
               disabled={pending || locked}
               onClick={() => onRemove(index)}
             >
@@ -127,7 +128,7 @@ export function CommitEditor(props: CommitEditorProps) {
   }
 
   return (
-    <div className="space-y-md">
+    <div className="space-y-4">
       {editor.locked ? <ReadOnlyNotice>该项目已归档，仅可查看</ReadOnlyNotice> : null}
       <DraftList
         drafts={editor.drafts}

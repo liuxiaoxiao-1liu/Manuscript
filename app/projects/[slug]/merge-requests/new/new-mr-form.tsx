@@ -14,7 +14,6 @@ import {
   ReadOnlyNotice,
   StatusMessage,
   WriteErrorNotice,
-  WRITE_INPUT_CLASSES,
 } from "../../../../features/write/write-ui";
 import type { BranchListItem, CreateMrResult } from "../../../../shared/api/types";
 import { buildLoginHref } from "../../../_lib/page-auth";
@@ -69,11 +68,11 @@ function NewMrBranchSelect({
   readonly onBranchChange: (value: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-xs">
+    <div className="flex flex-col gap-1.5">
       <FieldLabel htmlFor="new-mr-branch">来源分支</FieldLabel>
       <select
         id="new-mr-branch"
-        className={WRITE_INPUT_CLASSES}
+        className="glass-select"
         value={branchId}
         disabled={pending}
         aria-invalid={branchError === undefined ? undefined : true}

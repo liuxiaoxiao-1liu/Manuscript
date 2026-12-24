@@ -28,10 +28,10 @@ export function ThreadGroup({
   onToggle,
 }: ThreadGroupProps) {
   return (
-    <div className="space-y-sm rounded border border-outline-variant bg-surface-container-low p-md">
-      <header className="flex flex-wrap items-center justify-between gap-sm">
-        <div className="flex flex-wrap items-center gap-sm">
-          <h3 className="text-label-md text-on-surface-variant">讨论串</h3>
+    <div className="space-y-3 rounded-2xl border border-outline-variant bg-white/[0.04] p-4 backdrop-blur-sm">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-body-sm font-semibold text-on-surface">讨论串</h3>
           {thread.paragraphId === null ? null : <Chip>段落：{thread.paragraphId}</Chip>}
         </div>
         {status === null || !canToggle ? null : (

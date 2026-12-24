@@ -12,10 +12,10 @@ export function CommentItem({ comment }: { readonly comment: CommentEntry }) {
     <article
       id={`comment-${comment.comment_id}`}
       className={cx(
-        "rounded border p-md backdrop-blur-sm",
+        "rounded-xl border px-4 py-3 backdrop-blur-sm",
         comment.voided
-          ? "border-outline-variant bg-surface-container text-on-surface-variant"
-          : "border-outline-variant bg-surface-container-lowest text-on-surface",
+          ? "border-line bg-white/[0.04] text-on-surface-variant"
+          : "border-outline-variant bg-white/[0.05] text-on-surface",
       )}
     >
       <div className="flex flex-wrap items-center gap-sm">

@@ -4,8 +4,7 @@ import type { ActionErrorDecision } from "../../../../features/mr/action-error";
 import { Button } from "../../../../shared/ui/button";
 import { ErrorNotice } from "../../../../shared/ui/error-notice";
 
-const INPUT_CLASSES =
-  "w-full rounded border border-outline-variant bg-surface-container-low px-md py-sm text-body-md text-on-surface backdrop-blur-sm placeholder:text-on-surface-variant focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
+const INPUT_CLASSES = "glass-input";
 
 export function ActionErrorArea({
   error,
@@ -41,8 +40,8 @@ export function AssigneeInput({
   readonly onCancel: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-xs rounded border border-outline-variant p-md">
-      <label htmlFor="mr-assignee-id" className="text-label-md text-on-surface-variant">
+    <div className="glass-inset flex flex-col gap-2 rounded-xl p-4">
+      <label htmlFor="mr-assignee-id" className="text-[12px] font-medium text-on-surface-secondary">
         审稿人用户 ID
       </label>
       <input
@@ -105,8 +104,8 @@ function CollaboratorInputRow({
   onClick,
 }: CollaboratorInputRowProps) {
   return (
-    <div className="flex flex-col gap-xs">
-      <label htmlFor={id} className="text-label-md text-on-surface-variant">
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-[12px] font-medium text-on-surface-secondary">
         {label}
       </label>
       <input
@@ -141,8 +140,8 @@ export function CollaboratorPanel({
   onRemove,
 }: CollaboratorPanelProps) {
   return (
-    <div className="space-y-sm rounded border border-outline-variant p-md">
-      <h3 className="text-label-md text-on-surface">协作管理</h3>
+    <div className="glass-inset space-y-3 rounded-xl p-4">
+      <h3 className="text-[12px] font-semibold text-on-surface">协作管理</h3>
       <p className="text-body-sm text-on-surface-variant">
         页面未接入成员列表与当前协作者列表（MR 详情 DTO 不含 collaborator_ids），请填写用户 ID
         增删；移除需二次确认。

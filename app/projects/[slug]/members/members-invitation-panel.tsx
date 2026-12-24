@@ -17,7 +17,6 @@ import {
   FormActions,
   StatusMessage,
   WriteErrorNotice,
-  WRITE_INPUT_CLASSES,
   FieldLabel,
 } from "../../../features/write/write-ui";
 import type { ApiError } from "../../../shared/api/client";
@@ -64,7 +63,7 @@ function InvitationRoleField({
       <FieldLabel htmlFor="invitation-role">邀请角色</FieldLabel>
       <select
         id="invitation-role"
-        className={WRITE_INPUT_CLASSES}
+        className="glass-select"
         value={role}
         disabled={disabled}
         onChange={(event) => {
@@ -130,11 +129,13 @@ function InvitationTokenBox({
 }) {
   if (token === null) return null;
   return (
-    <div className="space-y-sm rounded border border-primary p-md">
+    <div className="space-y-2 rounded-xl border border-accent/60 bg-accent/[0.08] p-4">
       <p className="text-body-sm text-on-surface">
         邀请令牌（仅显示一次，请立即复制保存；离开页面后无法再次查看）：
       </p>
-      <code className="block break-all font-mono text-code-sm text-on-surface">{token}</code>
+      <code className="block break-all rounded-lg bg-black/25 px-3 py-2 font-mono text-code-sm text-on-surface">
+        {token}
+      </code>
       {invitationId === null ? null : (
         <p className="text-body-sm text-on-surface-variant">邀请 ID：{invitationId}</p>
       )}
@@ -176,8 +177,8 @@ function SentInvitationRow({
   readonly onRevokeClick: (invitationId: string) => void;
 }) {
   return (
-    <li className="flex flex-wrap items-center justify-between gap-sm rounded border border-outline-variant p-sm">
-      <div className="space-y-xs">
+    <li className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-white/[0.04] px-4 py-3">
+      <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-sm">
           <Chip>{row.roleText}</Chip>
           <span className="text-body-md text-on-surface">{row.invitee}</span>
@@ -224,7 +225,7 @@ function SentInvitationsCard(props: MembersInvitationPanelProps) {
           {props.sentInvitationsNextHref === null ? null : (
             <Link
               href={props.sentInvitationsNextHref}
-              className="inline-block text-body-md text-primary underline-offset-4 hover:underline"
+              className="inline-block link-accent text-body-md"
             >
               下一页
             </Link>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { FormEvent } from "react";
+import { useEffect, type FormEvent } from "react";
 
 import { Chip, EmptyBlock } from "../ui/blocks";
 import type { ProjectSearchItem } from "../../shared/api/types";
@@ -10,9 +10,6 @@ import { Button } from "../../shared/ui/button";
 import { ErrorNotice } from "../../shared/ui/error-notice";
 import { searchItemHref, searchItemKey, searchItemSourceLabel } from "./item-link";
 import { useProjectSearch } from "./use-project-search";
-
-const INPUT_CLASSES =
-  "w-full rounded border border-outline-variant bg-surface-container-low px-md py-sm text-body-md text-on-surface backdrop-blur-sm placeholder:text-on-surface-variant focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50";
 
 export interface ProjectSearchProps {
   readonly slug: string;
@@ -29,27 +26,31 @@ interface SearchFormProps {
 
 function SearchForm({ input, loading, validationError, onInputChange, onSubmit }: SearchFormProps) {
   return (
-    <form className="flex flex-col gap-sm sm:flex-row sm:items-end" onSubmit={onSubmit} noValidate>
-      <div className="flex flex-1 flex-col gap-xs">
-        <label htmlFor="project-search-q" className="text-label-md text-on-surface-variant">
+    <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={onSubmit} noValidate>
+      <div className="flex flex-1 flex-col gap-1.5">
+        <label
+          htmlFor="project-search-q"
+          className="text-[12px] font-medium text-on-surface-secondary"
+        >
           搜索关键词
         </label>
         <input
           id="project-search-q"
           name="q"
-          className={INPUT_CLASSES}
+          className="glass-input h-11"
+          placeholder="搜索段落、分支或评论内容…"
           value={input}
           disabled={loading}
           onChange={(event) => onInputChange(event.target.value)}
         />
-        <p className="text-body-sm text-on-surface-variant">1–100 个字符</p>
+        <p className="text-[11px] text-on-surface-subtle">1–100 个字符</p>
         {validationError === null ? null : (
           <p role="alert" className="text-body-sm text-secondary">
             {validationError}
           </p>
         )}
       </div>
-      <Button type="submit" variant="primary" disabled={loading}>
+      <Button type="submit" variant="primary" className="sm:h-11" disabled={loading}>
         {loading ? "搜索中…" : "搜索"}
       </Button>
     </form>
@@ -67,9 +68,9 @@ function SearchResultItem({
     <li>
       <Link
         href={searchItemHref(slug, item)}
-        className="block rounded border border-outline-variant bg-surface-container-lowest p-md backdrop-blur-sm hover:bg-surface-container"
+        className="glass-inset block rounded-xl px-4 py-3 transition-colors hover:border-outline-variant hover:bg-white/[0.07]"
       >
-        <div className="flex flex-wrap items-center gap-sm">
+        <div className="flex flex-wrap items-center gap-2">
           <Chip>{searchItemSourceLabel(item)}</Chip>
           {item.kind === "comment" ? (
             <span className="font-mono text-code-sm text-on-surface-variant">{item.mr_id}</span>
@@ -83,7 +84,7 @@ function SearchResultItem({
             </span>
           ) : null}
         </div>
-        <p className="mt-sm whitespace-pre-wrap text-body-md text-on-surface">{item.snippet}</p>
+        <p className="mt-2 whitespace-pre-wrap text-body-md text-on-surface">{item.snippet}</p>
       </Link>
     </li>
   );
@@ -98,7 +99,7 @@ function SearchResultList({
 }) {
   if (items.length === 0) return null;
   return (
-    <ul className="space-y-sm">
+    <ul className="space-y-2">
       {items.map((item) => (
         <SearchResultItem key={searchItemKey(item)} slug={slug} item={item} />
       ))}
@@ -111,8 +112,16 @@ export function ProjectSearch({ slug, loginHref }: ProjectSearchProps) {
   const { state, submit, loadNextPage } = useProjectSearch(slug, loginHref);
   const { query, items, total, nextCursor, loading, error } = state;
 
+  useEffect(() => {
+    // 顶栏搜索跳转带 #project-search，落页后立即聚焦输入框（03-frontend §4.2）。
+    if (window.location.hash !== "#project-search") return;
+    const input = document.getElementById("project-search-q");
+    input?.scrollIntoView({ block: "center" });
+    if (input instanceof HTMLInputElement) input.focus();
+  }, []);
+
   return (
-    <div className="space-y-md">
+    <div id="project-search" className="scroll-mt-24 space-y-4">
       <SearchForm
         input={state.input}
         loading={loading}

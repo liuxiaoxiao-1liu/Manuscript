@@ -21,7 +21,7 @@ export function ErrorNotice({ code, requestId, message, className }: ErrorNotice
     <div
       role="alert"
       className={cx(
-        "flex flex-col gap-xs rounded border border-secondary bg-secondary-fixed p-md text-body-sm text-on-secondary-fixed",
+        "flex flex-col gap-1 rounded-md border border-secondary/70 bg-secondary-fixed px-4 py-3 text-body-sm text-on-secondary-fixed",
         className,
       )}
     >

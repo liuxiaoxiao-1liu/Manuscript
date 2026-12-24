@@ -14,7 +14,7 @@ import { buildLoginHref, buildQueryString } from "../projects/_lib/page-auth";
 import { buildListQuery } from "../shared/api/client";
 import type { ListEnvelope, ReceivedInvitation } from "../shared/api/types";
 import { AsyncState } from "../shared/ui/async-state";
-import { Card } from "../shared/ui/card";
+import { Button } from "../shared/ui/button";
 
 export const dynamic = "force-dynamic";
 
@@ -37,25 +37,38 @@ const readPaging = async (searchParams: Promise<SearchParams>) => {
 
 function InvitationRow({ view }: { readonly view: ReceivedInvitationRowView }) {
   return (
-    <Card>
-      <div className="flex flex-wrap items-start justify-between gap-md">
-        <div className="space-y-sm">
-          <Link
-            href={view.projectHref}
-            className="font-serif text-headline-sm text-primary underline-offset-4 hover:underline"
-          >
-            {view.projectName}
-          </Link>
-          <p className="text-body-sm text-on-surface-variant">项目标识：{view.projectSlug}</p>
-          <div className="flex flex-wrap items-center gap-sm">
-            <Chip>{view.roleText}</Chip>
-            <span className="text-body-sm text-on-surface-variant">
-              过期时间（UTC）：{view.expiresAt}
-            </span>
+    <div className="glass-card flex flex-col gap-4 rounded-2xl px-5 py-4 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 flex-1 items-center gap-4">
+        <span
+          aria-hidden="true"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-outline-variant bg-white/[0.08] font-sans text-title-md font-semibold text-on-surface"
+        >
+          {view.projectName.slice(0, 1)}
+        </span>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={view.projectHref}
+              className="truncate font-sans text-title-md font-semibold text-on-surface hover:text-accent"
+            >
+              {view.projectName}
+            </Link>
+            <Chip tone="violet">{view.roleText}</Chip>
           </div>
+          <p className="mt-1 truncate text-body-sm text-on-surface-subtle">
+            项目标识：<span className="font-mono text-code-sm">{view.projectSlug}</span>
+          </p>
+          <p className="mt-0.5 text-body-sm text-on-surface-variant">
+            过期时间（UTC）：{view.expiresAt}
+          </p>
         </div>
       </div>
-    </Card>
+      <Link href={view.projectHref} className="shrink-0">
+        <Button variant="secondary" size="sm">
+          打开项目
+        </Button>
+      </Link>
+    </div>
   );
 }
 
@@ -84,12 +97,17 @@ async function ReceivedInvitationsContent({
   const nextHref = nextPageHref("/invitations", result.data);
 
   return (
-    <>
-      <p className="text-body-sm text-on-surface-variant">共 {result.data.total} 条待处理邀请</p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip tone="amber">共 {result.data.total} 条待处理邀请</Chip>
+        <span className="text-body-sm text-on-surface-subtle">
+          兑换需通过收到的邀请链接完成，本页不展示邀请令牌
+        </span>
+      </div>
       {views.length === 0 ? (
         <EmptyBlock message="暂无收到的邀请" />
       ) : (
-        <ul className="space-y-sm">
+        <ul className="space-y-2.5">
           {views.map((view) => (
             <li key={view.invitationId}>
               <InvitationRow view={view} />
@@ -98,14 +116,11 @@ async function ReceivedInvitationsContent({
         </ul>
       )}
       {nextHref === null ? null : (
-        <Link
-          href={nextHref}
-          className="inline-block text-body-md text-primary underline-offset-4 hover:underline"
-        >
+        <Link href={nextHref} className="inline-block link-accent text-body-md">
           下一页
         </Link>
       )}
-    </>
+    </div>
   );
 }
 

@@ -36,7 +36,7 @@ function CommentsHeader({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-sm">
-      <h2 className="font-serif text-title-md text-on-surface">评论与讨论串</h2>
+      <h2 className="font-sans text-title-md font-semibold text-on-surface">评论与讨论串</h2>
       <div role="group" aria-label="轮次范围" className="flex flex-wrap gap-sm">
         {COMMENTS_SCOPE_OPTIONS.map((option) => (
           <Button

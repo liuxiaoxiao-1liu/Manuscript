@@ -5,13 +5,11 @@ import { shouldNotFound, shouldRedirectToLogin } from "../features/http/classify
 import { readResource } from "../features/http/read";
 import { nextPageHref, readQueryValue } from "../features/lists/page-link";
 import { buildLoginHref, buildQueryString } from "../projects/_lib/page-auth";
-import { notificationTarget } from "../features/notifications/target";
-import { Chip, EmptyBlock, FailureBlock, PageShell } from "../features/ui/blocks";
+import { Banner, FailureBlock, PageShell } from "../features/ui/blocks";
 import { buildListQuery } from "../shared/api/client";
-import type { NotificationItem, NotificationList } from "../shared/api/types";
-import { Card } from "../shared/ui/card";
-import { formatUtcDate } from "../shared/format/date";
-import { eventTypeLabel } from "../shared/mr/labels";
+import type { NotificationList } from "../shared/api/types";
+import { StatCard } from "../shared/ui/stat-card";
+import { NotificationsList } from "./notifications-list";
 
 export const dynamic = "force-dynamic";
 
@@ -32,36 +30,6 @@ const readPaging = async (searchParams: Promise<SearchParams>) => {
   };
 };
 
-function NotificationRow({ item }: { item: NotificationItem }) {
-  const target = notificationTarget(item);
-  // 只展示事件类型文案与时间，不展示标题、正文、成员姓名、项目名（03-frontend §7）。
-  const summary = (
-    <div className="flex flex-wrap items-center justify-between gap-sm">
-      <span className="text-body-md text-on-surface">{eventTypeLabel(item.event_type)}</span>
-      <span className="text-body-sm text-on-surface-variant">
-        {formatUtcDate(item.occurred_at)}
-      </span>
-    </div>
-  );
-
-  return (
-    <Card>
-      {target === null ? (
-        summary
-      ) : (
-        <Link href={target} className="block underline-offset-4 hover:underline">
-          {summary}
-        </Link>
-      )}
-      {item.read ? null : (
-        <span className="mt-sm inline-block">
-          <Chip tone="primary">未读</Chip>
-        </span>
-      )}
-    </Card>
-  );
-}
-
 function NotificationsContent({
   data,
   nextHref,
@@ -70,27 +38,23 @@ function NotificationsContent({
   readonly nextHref: string | null;
 }) {
   return (
-    <PageShell title="站内通知" description="只展示事件类型与时间，不含标题、正文与成员信息">
+    <PageShell title="通知中心" description="只展示事件类型与时间，不含标题、正文与成员信息">
+      <Banner tone="info">
+        权限实时生效：成员关系或合并请求状态变化后，从通知进入时可能已不可访问，将统一落到「资源不存在」页。
+      </Banner>
       {/* 未读数取接口顶层字段，与列表同源，不本地累加（03-frontend §7）。 */}
-      <p className="text-body-sm text-on-surface-variant">
-        未读 {data.unread_count} 条 · 共 {data.total} 条
-      </p>
-      {data.items.length === 0 ? (
-        <EmptyBlock message="暂无通知" />
-      ) : (
-        <ul className="space-y-sm">
-          {data.items.map((item) => (
-            <li key={item.notification_id}>
-              <NotificationRow item={item} />
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <StatCard label="未读" value={data.unread_count} hint="接口顶层 unread_count" />
+        <StatCard label="全部通知" value={data.total} hint="历史事件与未读合计" />
+        <StatCard
+          label="已读"
+          value={Math.max(data.total - data.unread_count, 0)}
+          hint="按接口字段差值展示"
+        />
+      </div>
+      <NotificationsList items={data.items} unreadCount={data.unread_count} total={data.total} />
       {nextHref === null ? null : (
-        <Link
-          href={nextHref}
-          className="inline-block text-body-md text-primary underline-offset-4 hover:underline"
-        >
+        <Link href={nextHref} className="inline-block link-accent text-body-md">
           下一页
         </Link>
       )}
@@ -115,7 +79,7 @@ export default async function NotificationsPage({
     }
     if (shouldNotFound(result.error.code)) notFound();
     return (
-      <PageShell title="站内通知">
+      <PageShell title="通知中心">
         <FailureBlock error={result.error} />
       </PageShell>
     );

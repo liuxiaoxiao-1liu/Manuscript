@@ -15,6 +15,7 @@ import type {
   SentInvitation,
 } from "../../../shared/api/types";
 import { Card } from "../../../shared/ui/card";
+import { ProjectTabs } from "../../../shared/ui/project-tabs";
 import { buildLoginHref, buildQueryString } from "../../_lib/page-auth";
 import { renderPageFailure } from "../../_lib/page-failure";
 import { LeaveProjectButton } from "../leave-project-button";
@@ -88,11 +89,17 @@ function MembersContent({
   readonly sent: Awaited<ReturnType<typeof loadSentInvitations>>;
 }) {
   return (
-    <PageShell title="成员列表" description="仅列出当前有效成员">
-      <div className="flex flex-wrap items-center gap-sm">
-        <p className="text-body-sm text-on-surface-variant">共 {members.total} 名成员</p>
-        {project.archived ? <Chip tone="secondary">该项目已归档，仅可查看</Chip> : null}
-      </div>
+    <PageShell
+      title="成员列表"
+      description="仅列出当前有效成员"
+      actions={
+        <div className="flex items-center gap-2">
+          <Chip tone="primary">共 {members.total} 名成员</Chip>
+          {project.archived ? <Chip tone="secondary">该项目已归档，仅可查看</Chip> : null}
+        </div>
+      }
+    >
+      <ProjectTabs slug={slug} active="members" roles={project.viewer_roles} />
       <MembersManager
         slug={slug}
         members={members.items}

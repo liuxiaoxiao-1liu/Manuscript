@@ -8,7 +8,8 @@ import { Chip, EmptyBlock } from "../../../features/ui/blocks";
 import type { BranchListItem } from "../../../shared/api/types";
 import { formatUtcDateTime } from "../../../shared/format/date";
 import { mrStatusLabel } from "../../../shared/mr/labels";
-import { Card } from "../../../shared/ui/card";
+import { Button } from "../../../shared/ui/button";
+import { StatusChip } from "../../../shared/ui/status-chip";
 
 function BranchLatestMrLinks({
   base,
@@ -18,41 +19,38 @@ function BranchLatestMrLinks({
   readonly branch: BranchListItem;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-sm">
+    <div className="flex flex-wrap items-center gap-2">
       {branch.latest_mr === null ? (
-        <span className="text-body-sm text-on-surface-variant">暂无关联合并请求</span>
+        <span className="text-body-sm text-on-surface-subtle">暂无关联合并请求</span>
       ) : (
         <>
-          <Chip>{mrStatusLabel(branch.latest_mr.status)}</Chip>
+          <StatusChip status={branch.latest_mr.status} />
           <Chip>第 {branch.latest_mr.round_number} 轮</Chip>
           <span className="font-mono text-code-sm text-on-surface-variant">
-            {branch.latest_mr.mr_id}
+            #{branch.latest_mr.mr_id}
           </span>
         </>
       )}
-      <span className="ml-auto flex flex-wrap items-center gap-md">
+      <span className="ml-auto flex flex-wrap items-center gap-2">
         {branch.writable ? (
-          <Link
-            href={`${base}/branches/${encodeURIComponent(branch.branch_id)}`}
-            className="text-body-sm text-primary underline-offset-4 hover:underline"
-          >
-            打开编辑器
+          <Link href={`${base}/branches/${encodeURIComponent(branch.branch_id)}`}>
+            <Button variant="secondary" size="sm">
+              打开编辑器
+            </Button>
           </Link>
         ) : null}
         {branch.latest_mr === null ? null : branch.latest_mr.status ===
           STATUS.approved_conflicted ? (
-          <Link
-            href={`${base}/mrs/${encodeURIComponent(branch.latest_mr.mr_id)}/conflicts`}
-            className="text-body-sm text-primary underline-offset-4 hover:underline"
-          >
-            查看冲突
+          <Link href={`${base}/mrs/${encodeURIComponent(branch.latest_mr.mr_id)}/conflicts`}>
+            <Button variant="secondary" size="sm">
+              查看冲突
+            </Button>
           </Link>
         ) : (
-          <Link
-            href={`${base}/mrs/${encodeURIComponent(branch.latest_mr.mr_id)}`}
-            className="text-body-sm text-primary underline-offset-4 hover:underline"
-          >
-            查看合并请求
+          <Link href={`${base}/mrs/${encodeURIComponent(branch.latest_mr.mr_id)}`}>
+            <Button variant="secondary" size="sm">
+              查看合并请求
+            </Button>
           </Link>
         )}
       </span>
@@ -63,19 +61,25 @@ function BranchLatestMrLinks({
 function BranchRow({ slug, branch }: { readonly slug: string; readonly branch: BranchListItem }) {
   const base = `/projects/${encodeURIComponent(slug)}`;
   return (
-    <Card>
-      <div className="flex flex-col gap-sm">
-        <div className="flex flex-wrap items-center gap-sm">
-          <span className="font-mono text-code-sm text-on-surface">{branch.name}</span>
+    <div className="glass-card rounded-2xl px-5 py-4">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-body-md font-medium text-on-surface">{branch.name}</span>
           {branch.abandoned_mark ? <Chip tone="secondary">作者已离开·只读</Chip> : null}
-          {branch.writable ? <Chip tone="primary">可编辑</Chip> : <Chip>只读</Chip>}
+          {branch.writable ? <Chip tone="moss">可编辑</Chip> : <Chip>只读</Chip>}
+          {branch.latest_mr === null ? null : (
+            <span className="text-[11px] text-on-surface-subtle">
+              {mrStatusLabel(branch.latest_mr.status)}
+            </span>
+          )}
         </div>
         <p className="text-body-sm text-on-surface-variant">
-          创建者 {branch.owner_display_name} · 创建于 {formatUtcDateTime(branch.created_at)} UTC
+          创建者 {branch.owner_display_name} · 基于 main · 创建于{" "}
+          {formatUtcDateTime(branch.created_at)} UTC
         </p>
         <BranchLatestMrLinks base={base} branch={branch} />
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -102,19 +106,19 @@ export function BranchList({
   }
 
   return (
-    <div className="space-y-sm">
+    <div className="space-y-3">
       <input
         type="search"
         aria-label="搜索分支名"
         placeholder="搜索分支名…"
         value={query}
-        className="w-full rounded border border-outline-variant bg-surface-container-low px-md py-sm text-body-md text-on-surface backdrop-blur-sm placeholder:text-on-surface-variant focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className="glass-input h-10 w-full sm:w-[280px]"
         onChange={(event) => setQuery(event.target.value)}
       />
       {filtered.length === 0 ? (
         <EmptyBlock message="暂无分支" />
       ) : (
-        <ul className="space-y-sm">
+        <ul className="space-y-2.5">
           {filtered.map((branch) => (
             <li key={branch.branch_id}>
               <BranchRow slug={slug} branch={branch} />

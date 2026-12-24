@@ -5,6 +5,8 @@ import { notFound, redirect } from "next/navigation";
 import { shouldNotFound, shouldRedirectToLogin } from "../features/http/classify";
 import { readResource, type ReadResult } from "../features/http/read";
 import { Chip, EmptyBlock, FailureBlock, PageShell } from "../features/ui/blocks";
+import { StatCard } from "../shared/ui/stat-card";
+import { StatusChip } from "../shared/ui/status-chip";
 import {
   countWorkbenchEntries,
   groupWorkbenchEntries,
@@ -16,7 +18,8 @@ import {
 import { buildLoginHref } from "../projects/_lib/page-auth";
 import { ApiError, buildListQuery } from "../shared/api/client";
 import type { ListEnvelope, MergeRequestListItem, MyProject } from "../shared/api/types";
-import { mrStatusLabel } from "../shared/mr/labels";
+import { STATUS } from "../features/contracts/values";
+import { formatUtcDate } from "../shared/format/date";
 import { Card } from "../shared/ui/card";
 
 export const dynamic = "force-dynamic";
@@ -95,33 +98,46 @@ async function loadWorkbenchEntries(): Promise<LoadResult<WorkbenchMrEntry>> {
 
 function WorkbenchGroupCard({ group }: { readonly group: WorkbenchGroup }) {
   return (
-    <Card title={group.title}>
-      <ul className="space-y-sm">
+    <Card
+      title={
+        <span className="flex items-center gap-2">
+          {group.title}
+          <span className="rounded-full border border-outline-variant bg-white/[0.05] px-2 text-[11px] font-medium text-on-surface-variant">
+            {group.items.length}
+          </span>
+        </span>
+      }
+    >
+      <ul className="space-y-2">
         {group.items.map((entry) => (
           <li key={`${entry.projectSlug}:${entry.mr.mr_id}`}>
             <Link
               href={`/projects/${encodeURIComponent(entry.projectSlug)}/mrs/${encodeURIComponent(entry.mr.mr_id)}`}
-              className="block space-y-xs rounded border border-outline-variant p-md underline-offset-4 hover:bg-surface-container-low hover:underline"
+              className="flex flex-col gap-2 rounded-xl border border-outline-variant bg-white/[0.04] px-4 py-3 transition-colors hover:border-outline hover:bg-white/[0.07]"
             >
-              <div className="flex flex-wrap items-center gap-sm">
-                <span className="font-serif text-title-md text-primary">{entry.projectName}</span>
-                <Chip>
-                  {mrStatusLabel(entry.mr.status, entry.mr.viewer_relation, {
-                    roundNumber: entry.mr.round_number,
-                    ...(entry.mr.close_reason === null
-                      ? {}
-                      : { closeReason: entry.mr.close_reason }),
-                  })}
-                </Chip>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-sans text-title-md font-semibold text-on-surface">
+                  {entry.projectName}
+                </span>
+                <StatusChip status={entry.mr.status} viewerRelation={entry.mr.viewer_relation} />
                 <Chip>第 {entry.mr.round_number} 轮</Chip>
+                <span className="ml-auto text-body-sm text-on-surface-subtle">
+                  {formatUtcDate(entry.mr.updated_at)}
+                </span>
               </div>
-              <p className="font-mono text-code-sm text-on-surface-variant">{entry.mr.mr_id}</p>
+              <p className="font-mono text-code-sm text-on-surface-variant">
+                合并请求 #{entry.mr.mr_id}
+              </p>
             </Link>
           </li>
         ))}
       </ul>
     </Card>
   );
+}
+
+function countForStatus(groups: readonly WorkbenchGroup[], status: string): number {
+  return groups.find((group) => group.status === status)?.items.length ?? 0;
 }
 
 export default async function WorkbenchPage() {
@@ -141,9 +157,26 @@ export default async function WorkbenchPage() {
 
   const groups = groupWorkbenchEntries(result.items);
   const total = countWorkbenchEntries(groups);
+  const awaitingReview = countForStatus(groups, STATUS.in_review_awaiting_reviewer);
+  const awaitingAuthor = countForStatus(groups, STATUS.in_review_awaiting_author);
+  const awaitingMerge =
+    countForStatus(groups, STATUS.approved_pending_merge) +
+    countForStatus(groups, STATUS.approved_conflicted);
+  const merged = countForStatus(groups, STATUS.merged);
 
   return (
-    <PageShell title="审稿工作台" description="仅展示被指派审阅的合并请求，按状态分组">
+    <PageShell
+      title="审稿工作台"
+      description="仅展示被指派审阅的合并请求，按状态分组"
+      actions={<Chip tone="moss">身份 · 审稿人</Chip>}
+    >
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="待我审" value={awaitingReview} hint="等待你给出评审结论" />
+        <StatCard label="等待作者" value={awaitingAuthor} hint="已要求修改，等待作者重新提交" />
+        <StatCard label="已通过·待合并" value={awaitingMerge} hint="由主编裁决合并进主干" />
+        <StatCard label="已通过·已合入" value={merged} hint="已合并或关闭的历史记录" />
+      </div>
+      <p className="text-body-sm text-on-surface-variant">共 {total} 条合并请求</p>
       {total === 0 ? (
         <EmptyBlock message="暂无待审的合并请求" />
       ) : (
